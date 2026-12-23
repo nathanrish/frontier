@@ -27,7 +27,12 @@ export default defineConfig({
         channel: software ? 'chromium' : 'chrome',
         launchOptions: {
           args: software
-            ? ['--enable-unsafe-webgpu', '--enable-features=Vulkan', '--use-webgpu-adapter=swiftshader']
+            ? [
+                '--enable-unsafe-webgpu', '--enable-features=Vulkan', '--use-vulkan=swiftshader',
+                '--use-webgpu-adapter=swiftshader',
+                // Without a display, presenting through a Vulkan surface stalls after two frames.
+                '--disable-vulkan-surface',
+              ]
             : [],
         },
       },
