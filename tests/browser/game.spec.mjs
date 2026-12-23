@@ -120,6 +120,7 @@ test('keeps the game going through GPU device loss', async ({ page }) => {
 test('ignores a damaged save', async ({ page }) => {
   await open(page, PLAY);
   await page.evaluate(() => globalThis.frontier.saveNow()); // Creates the database.
+  await page.goto('/style.css'); // Same site, but no running game to save over the damage.
   await page.evaluate(() => new Promise((resolve, reject) => {
     const opening = indexedDB.open('frontier', 1);
     opening.onsuccess = () => {
@@ -130,7 +131,7 @@ test('ignores a damaged save', async ({ page }) => {
     };
     opening.onerror = reject;
   }));
-  await page.reload();
+  await page.goto(`/index.html?${PLAY}`);
   await expect(page.locator('#start')).toHaveText('Start');
   await expect.poll(async () => (await status(page)).placed).toBe(true);
   expect((await status(page)).stage).toBe(0);
