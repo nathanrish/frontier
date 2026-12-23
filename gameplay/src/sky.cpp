@@ -55,6 +55,7 @@ Environment EvaluateEnvironment(double hour, const Weather& weather, double seco
     env.skyHorizon =
         glm::mix(env.skyHorizon, Vec3{0.92F, 0.95F, 1.0F} * level * gloom, grey * 0.85F);
     env.ambientGround = glm::mix(Vec3{0.008F, 0.009F, 0.012F}, Vec3{0.190F, 0.150F, 0.105F}, day);
+    env.ambientGround += Vec3{0.050F, 0.036F, 0.032F} * low;
 
     const float night = 1.0F - Smoothstep(-0.32F, -0.12F, sun.y);
     env.stars = night * (1.0F - cover) * 0.8F;
@@ -64,7 +65,8 @@ Environment EvaluateEnvironment(double hour, const Weather& weather, double seco
     env.fogDensity = 0.00022F + (0.00025F * mist) + (0.0007F * weather.rain) +
                      (0.0085F * weather.fog * weather.fog);
     env.fogFalloff = 0.010F + (0.012F * weather.fog);
-    env.exposure = std::lerp(std::lerp(1.0F, 2.6F, night), 0.62F, day);
+    // Eyes adapt quickly after sunset, before the moon gives any light.
+    env.exposure = std::lerp(std::lerp(1.9F, 2.6F, night), 0.62F, std::sqrt(day));
     env.saturation = 1.08F - (0.22F * weather.rain);
     env.wind = Vec2{0.9F, 0.42F} * (0.15F + (0.95F * weather.wind));
     env.timeSeconds = static_cast<float>(std::fmod(seconds, 36000.0));

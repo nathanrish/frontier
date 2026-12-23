@@ -2,6 +2,8 @@
 
 An open-world game engine and proof of concept, written in C++23 and run in the browser through WebAssembly and WebGPU. It is inspired by immersive open-world western games and contains no third-party game content.
 
+![Riding out from Dry Creek](docs/evidence/slice/chrome-riding.jpg)
+
 - **Where the project stands and what comes next:** [docs/ROADMAP.md](docs/ROADMAP.md)
 - **Build, test and run:** [docs/BUILD.md](docs/BUILD.md)
 - **Code layout and module rules:** [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)

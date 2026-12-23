@@ -4,10 +4,20 @@ The handover defines M0 and describes success as "a playable, visually compellin
 
 | Milestone | Goal | Done when | Status |
 | --- | --- | --- | --- |
-| **M0** Execution path | C++ to WASM to WebGPU, with the engine foundation | All 12 handover criteria pass | Passing locally; CI evidence pending |
-| **M1** World | Streamed procedural terrain, sky, sun shadows, instanced vegetation, adaptive quality | The player can fly across several kilometres while chunks load and unload in the background, with bounded memory | Passing locally in Firefox and Chrome |
-| **M2** Physics and character | Jolt Physics on WASM, entity system, third-person character on the terrain | The character walks, runs, jumps and collides in both browsers | In progress |
-| **M3** Living world | Time of day, weather, a hand-placed settlement, wildlife, townsfolk, a horse to ride | Creatures and people act on their own, and the horse can be ridden | Planned |
-| **M4** Playable slice | Interaction, a short objective, sound, saving, on-screen guidance | A new player can start, finish the objective, leave, and come back to their progress | Planned |
+| **M0** Execution path | C++ to WASM to WebGPU, with the engine foundation | All 12 handover criteria pass | Done, see [M0 acceptance](M0_ACCEPTANCE.md) |
+| **M1** World | Streamed procedural terrain, sky, sun shadows, instanced vegetation, adaptive quality | The player can fly across several kilometres while chunks load and unload in the background, with bounded memory | Done |
+| **M2** Physics and character | Jolt Physics on WASM, entity system, third-person character on the terrain | The character walks, runs, jumps and collides in both browsers | Done |
+| **M3** Living world | Time of day, weather, a hand-placed settlement, wildlife, townsfolk, a horse to ride | Creatures and people act on their own, and the horse can be ridden | Done |
+| **M4** Playable slice | Interaction, a short objective, sound, saving, on-screen guidance | A new player can start, finish the objective, leave, and come back to their progress | Done |
 
-Only one milestone is in progress at a time, and a milestone is done only when its tests pass in both Firefox and Chrome.
+A milestone counts as done when its tests pass in both Firefox and Chrome. The tests play the whole story by key press, natively and in both browsers. In the browsers they move the player between places instead of riding the whole way.
+
+Screenshots: [riding out](evidence/slice/chrome-riding.jpg), [sunset](evidence/slice/firefox-sunset.jpg), [night](evidence/slice/firefox-night.jpg), [storm at the wagon](evidence/slice/chrome-storm.jpg).
+
+## Not done
+
+- No person has playtested it yet. Pacing, camera feel and sound have been judged only by tests and screenshots.
+- Speed is measured on one laptop with an integrated Intel GPU, where it holds 60 frames a second at 1280 x 720.
+- There is no combat, no building interiors, and no controller or touch input. See [ADR-022](adr/022-game-content.md).
+- The native build does not draw. See [ADR-017](adr/017-native-build-does-not-render.md).
+- Hosting has not been chosen. Any host must send the two headers described in [BUILD.md](BUILD.md).
