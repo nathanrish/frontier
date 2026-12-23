@@ -21,6 +21,9 @@ public:
     /// Called when the page is hidden (false) or shown again (true).
     void SetVisibilityListener(std::function<void(bool)> listener);
 
+    /// Hides the pointer and reads its raw movement after a click on the canvas.
+    void SetPointerLock(bool enabled) noexcept { lockPointer_ = enabled; }
+
     [[nodiscard]] std::string_view Name() const noexcept override { return "browser"; }
     [[nodiscard]] Result<void> Initialize() override;
     void Shutdown() noexcept override;
@@ -38,6 +41,8 @@ private:
     std::function<void(bool)> visibilityListener_;
     InputState input_;
     bool initialized_{false};
+    bool lockPointer_{false};
+    bool pointerLocked_{false};
 };
 
 } // namespace frontier

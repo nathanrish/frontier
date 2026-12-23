@@ -11,11 +11,11 @@ const software = process.env.FRONTIER_SOFTWARE_GPU === '1';
 export default defineConfig({
   testDir: '.',
   outputDir: 'results',
-  timeout: 60_000,
-  expect: { timeout: 20_000 },
+  timeout: software ? 240_000 : 60_000,
+  expect: { timeout: software ? 100_000 : 20_000 },
   workers: 1, // Tests share one GPU, and frame timing is part of what they check.
   reporter: [['list'], ['html', { open: 'never', outputFolder: 'report' }]],
-  use: { baseURL: `http://localhost:${port}`, viewport: software ? { width: 480, height: 270 } : { width: 1280, height: 720 } },
+  use: { baseURL: `http://localhost:${port}`, viewport: software ? { width: 320, height: 180 } : { width: 1280, height: 720 } },
   webServer: {
     command: `node ../../tools/serve.mjs ${dist} ${port}`,
     url: `http://localhost:${port}/index.html`,
@@ -29,7 +29,11 @@ export default defineConfig({
         channel: 'chrome',
         launchOptions: {
           args: software
-            ? ['--enable-unsafe-webgpu', '--use-webgpu-adapter=swiftshader']
+            ? [
+                '--enable-unsafe-webgpu',
+                '--use-webgpu-adapter=swiftshader',
+                '--disable-gpu-watchdog', // It mistakes slow drawing for a hang.
+              ]
             : [],
         },
       },

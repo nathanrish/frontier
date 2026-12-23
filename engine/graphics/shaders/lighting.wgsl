@@ -48,6 +48,16 @@ fn shade(albedo: vec3f, normal: vec3f, position: vec3f, translucency: f32) -> ve
     let wet = frame.sky_zenith.w;
     let base = albedo * (1.0 - 0.35 * wet);
     var color = base * (frame.sun_color.rgb * direct * visibility + sky_light * 0.62);
+    for (var i = 0; i < 16; i += 2) {
+        let light = frame.lights[i];
+        let offset = light.xyz - position;
+        let distance = length(offset);
+        if (distance < light.w) {
+            let falloff = 1.0 - distance / light.w;
+            let lambert = 0.25 + 0.75 * max(dot(normal, offset / max(distance, 0.05)), 0.0);
+            color += base * frame.lights[i + 1].rgb * (falloff * falloff * lambert);
+        }
+    }
     // Wet ground picks up a soft reflection of the sky.
     let view = normalize(frame.camera_time.xyz - position);
     let fresnel = pow(1.0 - max(dot(view, normal), 0.0), 5.0);

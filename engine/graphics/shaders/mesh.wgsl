@@ -8,7 +8,7 @@ struct MeshInstance {
     @location(3) position: vec3f,
     @location(4) scale: vec3f,
     @location(5) rotation: vec4f,
-    @location(6) tint: vec4f,       // rgb multiplier (0.5 is neutral), a below 0.5 fades like grass
+    @location(6) tint: vec4f,       // rgb multiplier (0.5 is neutral), a: 1 normal, 0.75 glowing, 0 fades like grass
 }
 
 struct MeshOutput {
@@ -45,7 +45,9 @@ fn vs_main(vertex: MeshVertex, instance: MeshInstance) -> MeshOutput {
     out.world = place(vertex, instance);
     out.clip = frame.view_projection * vec4f(out.world, 1.0);
     out.normal = rotate(instance.rotation, vertex.normal.xyz / max(instance.scale, vec3f(0.001)));
-    out.color = vec4f(vertex.color.rgb * instance.tint.rgb * 2.0, vertex.color.a);
+    // Glowing things carry a negative alpha to the fragment shader.
+    let glowing = instance.tint.a > 0.6 && instance.tint.a < 0.9;
+    out.color = vec4f(vertex.color.rgb * instance.tint.rgb * 2.0, select(vertex.color.a, -1.0, glowing));
     return out;
 }
 

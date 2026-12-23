@@ -35,6 +35,14 @@ struct Environment {
     float timeSeconds{0.0F};
 };
 
+/// Small lamp or fire without shadows. Reach is where its light ends.
+struct PointLight {
+    Vec3 position{0.0F};
+    float reach{10.0F};
+    Vec3 color{1.0F};
+};
+inline constexpr std::size_t kMaxPointLights = 8;
+
 enum class Material : std::uint8_t {
     Terrain,    ///< World-space mesh, no instances.
     FarTerrain, ///< As Terrain, hidden near the camera.
@@ -67,8 +75,10 @@ struct RenderScene {
     float farTerrainRadius{0.0F}; ///< FarTerrain is hidden within this distance of the camera.
     std::vector<StaticDraw> statics;
     std::vector<DynamicBatch> dynamics;
+    std::vector<PointLight> lights; ///< The nearest kMaxPointLights to the camera are used.
 
     void Clear() {
+        lights.clear();
         statics.clear();
         dynamics.clear();
     }

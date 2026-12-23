@@ -5,4 +5,7 @@ ADR-001 to ADR-016 are in the [handover](../handover/04_ADRS.md). Decisions made
 - [ADR-017: The native build does not render yet](017-native-build-does-not-render.md)
 - [ADR-018: WebGPU through a pinned emdawnwebgpu package](018-emdawnwebgpu-local-port.md)
 - [ADR-019: WASM threads are on by default](019-wasm-threads.md)
-| [020](020-renderer-structure.md) | Forward HDR renderer with streamed cells |
+- [ADR-020: Forward HDR renderer with streamed cells](020-renderer-structure.md)
+- [ADR-021: Jolt Physics and EnTT behind narrow interfaces](021-physics-and-entities.md)
+- [ADR-022: One town, one errand, no combat](022-game-content.md)
+- [ADR-023: The page draws text, makes sound and stores saves](023-page-interface-sound-saves.md)

@@ -9,13 +9,29 @@ The rules come from the handover's [module contracts](handover/03_MODULE_CONTRAC
 | `frontier_platform` | `engine/platform` | Platform and input interfaces |
 | `frontier_graphics` | `engine/graphics` | Rendering interface (RHI), renderer, camera, shaders, null device |
 | `frontier_world` | `engine/world` | Streaming of square cells around a focus point |
+| `frontier_ecs` | `engine/ecs` | Entities and components. The only module that includes EnTT |
+| `frontier_physics` | `engine/physics` | Collision, bodies and characters. The only module that includes Jolt |
 | `frontier_runtime` | `engine/runtime` | Engine lifecycle, frame loop, telemetry |
 | `frontier_webgpu` | `engine/webgpu` | WebGPU device. The only module that includes `webgpu.h` |
 | `frontier_browser` | `engine/browser` | Browser events, canvas and memory through Emscripten |
 | `frontier_native` | `engine/native` | Windowless native platform |
 | `frontier_gameplay` | `gameplay` | Game code |
 | Entry points | `apps/browser`, `apps/native` | Put the pieces together |
-| Page | `web` | HTML and the small JavaScript bootstrap |
+| Page | `web` | HTML, on-screen text, sound and save storage |
+
+## Game code
+
+`Game` in `gameplay` implements the engine's application interface and connects these parts:
+
+| File | Role |
+| --- | --- |
+| `terrain`, `vegetation`, `sky` | The land, what grows on it, and the light |
+| `settlement` | Buildings of Dry Creek, the wagon, and where things start |
+| `collision` | Solid ground and props near the player and the horse |
+| `player` | Walking, jumping, swimming, and the follow camera. The horse uses it too |
+| `creatures` | Animals and townsfolk |
+| `weather`, `quest`, `save` | Weather changes, the story, and the saved game |
+| `models`, `rigs` | Generated shapes, and posing them into people and animals |
 
 ## A frame
 

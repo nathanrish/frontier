@@ -1,6 +1,7 @@
 // Takes screenshots of the game for review. Usage:
 //   node shot.mjs <chrome|firefox> <out-prefix> "<query>" [x,y,z,yaw,pitch ...]
-// Each pose moves the free camera, so pass camera=fly in the query.
+// Each pose moves the free camera, so pass camera=fly in the query. To play instead, give steps such as
+//   click  tap:KeyE  hold:KeyW:1500  down:ShiftLeft  up:ShiftLeft  turn:200,-40  player:10,-5  wait:500  shot
 import { spawn } from 'node:child_process';
 import { chromium, firefox } from '@playwright/test';
 
@@ -27,7 +28,39 @@ try {
     return t && (t.state === 'failed' || (t.frames > 30 && t.game.chunksPending === 0));
   }, null, { timeout: 40_000 });
   await page.waitForFunction(() => globalThis.frontier);
-  for (const [i, pose] of (poses.length ? poses : ['']).entries()) {
+  let shots = 0;
+  const steps = {
+    click: () => page.mouse.click(640, 400),
+    tap: (key) => page.keyboard.press(key, { delay: 60 }),
+    hold: async (key, ms) => { await page.keyboard.down(key); await page.waitForTimeout(Number(ms)); await page.keyboard.up(key); },
+    down: (key) => page.keyboard.down(key),
+    up: (key) => page.keyboard.up(key),
+    turn: async (delta) => {
+      const [dx, dy] = delta.split(',').map(Number);
+      await page.mouse.move(640, 400);
+      await page.mouse.down();
+      await page.mouse.move(640 + dx, 400 + dy, { steps: 8 });
+      await page.mouse.up();
+    },
+    player: async (at) => {
+      await page.evaluate((p) => globalThis.frontier.setPlayer(...p), at.split(',').map(Number));
+      await page.waitForTimeout(300);
+      await page.waitForFunction(() => globalThis.frontier.status().placed);
+      await settle();
+    },
+    wait: (ms) => page.waitForTimeout(Number(ms)),
+    shot: () => page.screenshot({ path: `${prefix}${shots++}.png` }),
+    status: async () => console.log(JSON.stringify(await page.evaluate(() => globalThis.frontier.status()))),
+  };
+  const playing = /^[a-z]/.test(poses[0] ?? '');
+  if (playing) {
+    await settle();
+    for (const step of poses) {
+      const [name, ...rest] = step.split(':');
+      await steps[name](...rest);
+    }
+  }
+  for (const [i, pose] of (playing ? [] : poses.length ? poses : ['']).entries()) {
     if (pose) await page.evaluate((p) => globalThis.frontier.setCamera(...p), pose.split(',').map(Number));
     await page.waitForTimeout(400);
     await settle();

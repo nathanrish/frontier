@@ -12,6 +12,7 @@ struct Frame {
     cascade_ends: vec4f,     // xyz far distance of each cascade, w shadow texel size in UV
     wind: vec4f,             // xz direction times strength, z gust phase, w grass fade distance
     disc_color: vec4f,       // rgb sun or moon disc, w terrain hole radius for the far mesh
+    lights: array<vec4f, 16>, // pairs: xyz position and w reach, then rgb colour
 }
 
 @group(0) @binding(0) var<uniform> frame: Frame;

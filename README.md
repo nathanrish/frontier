@@ -19,3 +19,17 @@ node tools/serve.mjs
 ```
 
 Then open <http://localhost:8080> in Firefox or Chrome.
+
+## Playing
+
+Dry Creek's mail wagon never arrived. Talk to the marshal, ride out, and bring the letters home. It takes a few minutes, and progress is saved in the browser.
+
+| Key | Action |
+| --- | --- |
+| W A S D, mouse | Move, look around |
+| Shift | Run or gallop |
+| Space | Jump |
+| E | Talk, pick up, mount, dismount |
+| H | Whistle for the horse |
+| M | Sound on or off |
+| Esc | Free the mouse |

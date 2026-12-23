@@ -8,7 +8,7 @@
       "generator": "Ninja",
       "binaryDir": "${sourceDir}/build/${presetName}",
       "toolchainFile": "${sourceDir}/.toolchain/vcpkg/scripts/buildsystems/vcpkg.cmake",
-      "cacheVariables": { "VCPKG_INSTALL_OPTIONS": "--no-print-usage" }
+      "cacheVariables": { "VCPKG_INSTALL_OPTIONS": "--no-print-usage", "VCPKG_OVERLAY_TRIPLETS": "${sourceDir}/cmake/triplets" }
     },
     {
       "name": "windows",
@@ -41,7 +41,7 @@
       "environment": { "EMSDK": "${sourceDir}/.toolchain/emsdk", "EM_CONFIG": "${sourceDir}/.toolchain/emsdk/.emscripten" },
       "cacheVariables": {
         "VCPKG_CHAINLOAD_TOOLCHAIN_FILE": "${sourceDir}/.toolchain/emsdk/upstream/emscripten/cmake/Modules/Platform/Emscripten.cmake",
-        "VCPKG_TARGET_TRIPLET": "wasm32-emscripten",
+        "VCPKG_TARGET_TRIPLET": "wasm32-frontier",
         "VCPKG_MANIFEST_NO_DEFAULT_FEATURES": "ON",
         "FRONTIER_BUILD_BROWSER": "ON",
         "FRONTIER_BUILD_NATIVE": "OFF",

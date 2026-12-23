@@ -9,11 +9,12 @@ target_link_options(frontier PRIVATE
     -sENVIRONMENT=web,worker
     -sFILESYSTEM=0
     -sEXIT_RUNTIME=0
+    -sEXPORTED_FUNCTIONS=_main,_free
     -sINITIAL_MEMORY=64MB
     -sMAXIMUM_MEMORY=1GB
     -sALLOW_MEMORY_GROWTH=1
     -sSTACK_SIZE=1MB
-    -sEXPORTED_RUNTIME_METHODS=UTF8ToString
+    -sEXPORTED_RUNTIME_METHODS=UTF8ToString,stringToNewUTF8,HEAPF32
     "$<$<CONFIG:Debug>:-sASSERTIONS=2;-sSTACK_OVERFLOW_CHECK=2;-gsource-map>"
     "$<$<CONFIG:Release>:--closure=1>")
 if(FRONTIER_WASM_THREADS)
@@ -25,7 +26,7 @@ endif()
 set(FRONTIER_DIST ${CMAKE_BINARY_DIR}/dist)
 set_target_properties(frontier PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${FRONTIER_DIST})
 
-set(FRONTIER_WEB_FILES index.html bootstrap.js style.css)
+set(FRONTIER_WEB_FILES index.html bootstrap.js audio.js interface.js saves.js style.css)
 list(TRANSFORM FRONTIER_WEB_FILES PREPEND ${PROJECT_SOURCE_DIR}/web/ OUTPUT_VARIABLE web_sources)
 add_custom_command(
     OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/web.stamp

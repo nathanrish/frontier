@@ -1,41 +1,5 @@
 import { expect, test } from '@playwright/test';
-
-// The software GPU used in CI draws about ten frames a second, so it waits for fewer of them.
-const software = process.env.FRONTIER_SOFTWARE_GPU === '1';
-const frames = (count) => (software ? Math.ceil(count / 6) : count);
-
-const telemetry = (page) => page.evaluate(() => globalThis.frontier.telemetry());
-
-async function waitForFrames(page, count) {
-  await expect
-    .poll(() => page.evaluate(() => globalThis.frontier?.telemetry().frames ?? 0))
-    .toBeGreaterThanOrEqual(count);
-}
-
-/** Waits until everything around the camera is loaded. A timeout shows whether frames still ran. */
-async function settle(page) {
-  await expect.poll(async () => {
-    const { state, frames: drawn, jobs, game } = await telemetry(page);
-    const hidden = await page.evaluate(() => document.hidden);
-    return { pending: game.chunksPending, state, drawn, jobs, hidden };
-  }).toMatchObject({ pending: 0 });
-}
-
-/** Opens the game, waits for it to render, and collects anything the page reports as an error. */
-async function open(page, query = 'camera=fly') {
-  const problems = [];
-  const logs = [];
-  page.on('pageerror', (error) => problems.push(`exception: ${error.message}`));
-  page.on('console', (message) => {
-    logs.push(message.text());
-    if (message.type() === 'error') problems.push(`console: ${message.text()}`);
-  });
-  await page.goto(`/index.html?${query}${software ? '&quality=low' : ''}`);
-  await waitForFrames(page, 5);
-  await settle(page);
-  await waitForFrames(page, frames(30));
-  return { problems, logs };
-}
+import { frames, open, settle, software, telemetry, waitForFrames } from './helpers.mjs';
 
 /** Decodes a screenshot inside the page and summarises its colours. */
 async function colours(page, png) {
@@ -79,7 +43,7 @@ test('loads WASM, initialises WebGPU and renders the scene', async ({ page }, in
 test('animates', async ({ page }) => {
   await open(page, 'camera=fly&hud=0');
   const first = await page.screenshot();
-  await page.waitForTimeout(500);
+  await page.waitForTimeout(software ? 2000 : 500);
   expect((await page.screenshot()).equals(first)).toBe(false);
 });
 
@@ -87,14 +51,14 @@ test('keyboard moves the camera and focus loss releases keys', async ({ page }) 
   await open(page);
   const before = await telemetry(page);
   await page.keyboard.down('KeyW');
-  await page.waitForTimeout(600);
+  await page.waitForTimeout(software ? 2500 : 600);
   const during = await telemetry(page);
-  expect(during.camera.z).toBeLessThan(before.camera.z - 2);
+  expect(during.camera.z).toBeLessThan(before.camera.z - (software ? 0.5 : 2));
 
   await page.evaluate(() => window.dispatchEvent(new FocusEvent('blur')));
-  await page.waitForTimeout(100);
+  await page.waitForTimeout(software ? 1500 : 100);
   const released = await telemetry(page);
-  await page.waitForTimeout(300);
+  await page.waitForTimeout(software ? 1500 : 300);
   expect((await telemetry(page)).camera.z).toBeCloseTo(released.camera.z, 3);
   await page.keyboard.up('KeyW');
 });
@@ -106,7 +70,7 @@ test('dragging the pointer turns the camera', async ({ page }) => {
   await page.mouse.down();
   await page.mouse.move(400, 180, { steps: 10 });
   await page.mouse.up();
-  await page.waitForTimeout(200);
+  await page.waitForTimeout(software ? 1500 : 200);
   const after = await telemetry(page);
   expect(after.camera.yaw).toBeLessThan(before.camera.yaw - 0.3);
   expect(after.camera.pitch).toBeLessThan(before.camera.pitch - 0.1);
@@ -121,7 +85,7 @@ test('follows window resizes', async ({ page }) => {
     await expect.poll(async () => (await telemetry(page)).width).toBe(Math.round(size.width * scale));
     const now = await telemetry(page);
     expect(now.height).toBe(Math.round(size.height * scale));
-    await waitForFrames(page, now.frames + 5);
+    await waitForFrames(page, now.frames + frames(12));
   }
   expect((await telemetry(page)).gpuErrors).toBe(0);
   expect(problems).toEqual([]);

@@ -97,10 +97,11 @@ public:
         std::ranges::sort(ready, nearer);
         for (std::size_t i = 0; i < std::min(ready.size(), config_.maxActivationsPerUpdate); ++i) {
             Entry& cell = *ready[i];
-            if (!cell.payload->has_value()) {
+            std::optional<Payload>& payload = *cell.payload;
+            if (!payload) {
                 continue; // Not reachable: a cell is ready only once its job has stored a payload.
             }
-            auto resident = activate(cell.coord, **cell.payload);
+            auto resident = activate(cell.coord, *payload);
             cell.payload.reset();
             if (!resident) {
                 cell.state = CellState::Requested;

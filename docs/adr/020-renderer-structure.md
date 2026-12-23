@@ -14,5 +14,5 @@
 **Consequences**
 
 - No asset pipeline or licences to manage, and the first load is small. The look is stylised low-poly.
-- Point lights are not supported, so lamps and windows at night use glowing materials only.
+- At most eight small lights without shadows shine at once, for lamps and fires. Glowing windows are only a bright material.
 - The terrain cannot be edited by hand except through `TerrainField`.

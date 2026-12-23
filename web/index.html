@@ -9,8 +9,32 @@
 </head>
 <body>
 <canvas id="frontier-canvas" tabindex="0" aria-label="FRONTIER 3D view"></canvas>
+<div id="play" hidden>
+  <div id="compass" aria-hidden="true"></div>
+  <div id="goal"><span id="objective" role="status"></span> <span id="distance"></span></div>
+  <div id="speech" role="log" hidden><b id="speaker"></b><p id="line"></p></div>
+  <div id="prompt" role="status" hidden><kbd>E</kbd> <span id="prompt-text"></span></div>
+</div>
+<div id="toast" role="status"></div>
 <div id="hud" aria-hidden="true"></div>
 <div id="message" role="status">Loading FRONTIER…</div>
+<main id="title" hidden>
+  <h1>Frontier</h1>
+  <p>Dry Creek has been without letters for three weeks. Somebody ought to ride out.</p>
+  <button id="start" type="button">Start</button>
+  <button id="fresh" type="button" hidden>Start over</button>
+  <dl>
+    <div><dt><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></dt><dd>Move</dd></div>
+    <div><dt>Mouse or <kbd>←</kbd><kbd>→</kbd></dt><dd>Look around</dd></div>
+    <div><dt><kbd>Shift</kbd></dt><dd>Run or gallop</dd></div>
+    <div><dt><kbd>Space</kbd></dt><dd>Jump</dd></div>
+    <div><dt><kbd>E</kbd></dt><dd>Talk, pick up, mount</dd></div>
+    <div><dt><kbd>H</kbd></dt><dd>Whistle for your horse</dd></div>
+    <div><dt><kbd>M</kbd></dt><dd>Sound on or off</dd></div>
+    <div><dt><kbd>Esc</kbd></dt><dd>Free the mouse</dd></div>
+  </dl>
+  <small>Your progress is saved in this browser.</small>
+</main>
 <script type="module" src="bootstrap.js"></script>
 </body>
 </html>

@@ -1,0 +1,55 @@
+#pragma once
+
+#include "frontier/gameplay/models.h"
+
+#include <cstdint>
+
+namespace frontier {
+
+/// Colours and clothing. Linear albedo.
+struct HumanLook {
+    Vec3 skin{0.480F, 0.290F, 0.190F};
+    Vec3 hair{0.060F, 0.035F, 0.020F};
+    Vec3 hat{0.150F, 0.090F, 0.050F};
+    Vec3 shirt{0.420F, 0.370F, 0.300F};
+    Vec3 vest{0.130F, 0.075F, 0.045F};
+    Vec3 trousers{0.120F, 0.130F, 0.165F};
+    Vec3 boots{0.075F, 0.045F, 0.030F};
+    bool hasHat{true};
+    bool hasVest{true};
+    bool hasSkirt{false};
+    float height{1.0F}; ///< Multiplies the 1.8 m default.
+};
+[[nodiscard]] HumanLook RandomLook(std::uint64_t seed);
+
+/// What the body is doing. All motion is computed from these values; there are no stored clips.
+struct HumanMotion {
+    float phase{0.0F};    ///< Walk cycle in radians; two steps per turn.
+    float stride{0.0F};   ///< 0 standing, 1 walking, 2 running.
+    float airborne{0.0F}; ///< 0 to 1.
+    float swimming{0.0F}; ///< 0 to 1.
+    float talking{0.0F};  ///< 0 to 1.
+    float seconds{0.0F};
+    bool riding{false}; ///< Root is then the seat of the saddle.
+};
+void DrawHuman(DrawList& list, const Pose& root, const HumanLook& look, const HumanMotion& motion);
+
+enum class Species : std::uint8_t { Horse, Stag, Doe };
+
+struct AnimalMotion {
+    float phase{0.0F};   ///< One stride per turn.
+    float stride{0.0F};  ///< 0 standing, 1 walking, 2 trotting, 3 galloping.
+    float grazing{0.0F}; ///< 0 head up, 1 head down.
+    float seconds{0.0F};
+    bool saddled{false};
+};
+void DrawAnimal(DrawList& list, const Pose& root, Species species, const Vec3& coat,
+                const AnimalMotion& motion);
+
+/// Where a rider's seat is, relative to the horse root, for the same motion.
+[[nodiscard]] Pose SaddleSeat(const AnimalMotion& motion);
+
+/// Wing beat runs from -1 to 1.
+void DrawBird(DrawList& list, const Pose& root, float wingBeat, float scale);
+
+} // namespace frontier

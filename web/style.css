@@ -1,7 +1,34 @@
-html, body { margin: 0; height: 100%; overflow: hidden; background: #1c1a17; color: #f1e9da; font: 14px/1.5 system-ui, sans-serif; }
-#frontier-canvas { display: block; width: 100vw; height: 100vh; outline: none; touch-action: none; cursor: grab; }
-#frontier-canvas:active { cursor: grabbing; }
-#hud { position: fixed; left: 12px; top: 12px; padding: 8px 12px; background: rgb(20 17 13 / 65%); border-radius: 6px; font: 12px/1.6 ui-monospace, Consolas, monospace; white-space: pre; pointer-events: none; }
+:root { --paper: #f1e4c8; --ink: #1d1712; --rust: #d98a4e; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: var(--ink); color: var(--paper); font: 15px/1.5 system-ui, sans-serif; }
+[hidden] { display: none !important; }
+#frontier-canvas { display: block; width: 100vw; height: 100vh; outline: none; touch-action: none; }
+kbd { display: inline-block; min-width: 1.2em; margin: 0 1px; padding: 1px 6px; border: 1px solid rgb(241 228 200 / 55%); border-radius: 4px; background: rgb(29 23 18 / 70%); font: 600 .85em/1.4 system-ui, sans-serif; text-align: center; }
+
+#play, #toast, #hud { pointer-events: none; }
+#compass { position: fixed; top: 18px; left: 50%; width: min(440px, 60vw); height: 26px; transform: translateX(-50%); overflow: hidden; background: linear-gradient(90deg, transparent, rgb(29 23 18 / 60%) 20% 80%, transparent); }
+#compass::after { content: ''; position: absolute; left: 50%; bottom: 0; width: 2px; height: 6px; background: var(--paper); }
+#compass span { position: absolute; top: 2px; transform: translateX(-50%); font: 600 13px/1.6 Georgia, serif; letter-spacing: .06em; }
+#compass .goal { color: var(--rust); font-size: 15px; }
+#goal { position: fixed; top: 50px; left: 50%; transform: translateX(-50%); max-width: 80vw; padding: 3px 14px; border-radius: 4px; background: rgb(29 23 18 / 55%); text-align: center; }
+#distance { color: var(--rust); font-variant-numeric: tabular-nums; }
+#speech { position: fixed; bottom: 15vh; left: 50%; width: min(620px, 82vw); transform: translateX(-50%); padding: 14px 22px; border-left: 3px solid var(--rust); background: rgb(29 23 18 / 82%); font: 18px/1.5 Georgia, serif; }
+#speech b { color: var(--rust); font-size: 15px; }
+#speech p { margin: 2px 0 0; }
+#prompt { position: fixed; bottom: 7vh; left: 50%; transform: translateX(-50%); padding: 6px 16px; border-radius: 6px; background: rgb(29 23 18 / 72%); font-size: 16px; }
+#toast { position: fixed; top: 24vh; left: 50%; max-width: 80vw; transform: translateX(-50%); padding: 8px 22px; background: rgb(29 23 18 / 72%); font: 22px/1.4 Georgia, serif; text-align: center; opacity: 0; transition: opacity .5s; }
+#toast.shown { opacity: 1; }
+#hud { position: fixed; left: 12px; top: 12px; padding: 8px 12px; background: rgb(20 17 13 / 70%); border-radius: 6px; font: 12px/1.6 ui-monospace, Consolas, monospace; white-space: pre; }
 #hud:empty { display: none; }
-#message { position: fixed; inset: 0; display: grid; place-content: center; padding: 24px; text-align: center; background: #1c1a17; white-space: pre-line; }
-#message[hidden] { display: none; }
+#message { position: fixed; inset: 0; display: grid; place-content: center; padding: 24px; text-align: center; background: var(--ink); white-space: pre-line; }
+
+#title { position: fixed; inset: 0; box-sizing: border-box; padding: 9vh max(6vw, 24px); overflow: auto; cursor: pointer; background: linear-gradient(90deg, rgb(29 23 18 / 88%), rgb(29 23 18 / 55%) 45%, transparent 75%); }
+#title h1 { margin: 0; font: 700 clamp(44px, 8vw, 92px)/1 Georgia, serif; letter-spacing: .02em; }
+#title p { max-width: 30em; margin: 14px 0 26px; font: 19px/1.5 Georgia, serif; }
+#title button { margin: 0 10px 30px 0; padding: 10px 28px; border: 1px solid var(--paper); border-radius: 4px; background: transparent; color: var(--paper); font: 600 17px/1.3 system-ui, sans-serif; cursor: pointer; }
+#title #start { border-color: var(--rust); background: var(--rust); color: var(--ink); }
+#title button:hover, #title button:focus-visible { outline: 2px solid var(--paper); outline-offset: 2px; }
+#title dl { margin: 0 0 22px; }
+#title dl div { display: flex; gap: 16px; padding: 3px 0; }
+#title dt { width: 150px; }
+#title dd { margin: 0; }
+@media (prefers-reduced-motion: reduce) { #toast { transition: none; } }

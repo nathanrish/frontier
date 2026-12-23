@@ -16,12 +16,14 @@ namespace frontier {
 namespace {
 
 std::optional<Key> ToKey(std::string_view code) {
-    constexpr std::array<std::pair<std::string_view, Key>, 12> kKeys{{{"KeyW", Key::W},
+    constexpr std::array<std::pair<std::string_view, Key>, 14> kKeys{{{"KeyW", Key::W},
                                                                       {"KeyA", Key::A},
                                                                       {"KeyS", Key::S},
                                                                       {"KeyD", Key::D},
                                                                       {"KeyQ", Key::Q},
                                                                       {"KeyE", Key::E},
+                                                                      {"KeyH", Key::H},
+                                                                      {"Space", Key::Space},
                                                                       {"ShiftLeft", Key::Shift},
                                                                       {"ShiftRight", Key::Shift},
                                                                       {"ArrowUp", Key::Up},
@@ -87,6 +89,11 @@ Result<void> BrowserPlatform::Initialize() {
         return false;
     };
 
+    const auto onLock = [](int, const EmscriptenPointerlockChangeEvent* event, void* self) {
+        static_cast<BrowserPlatform*>(self)->pointerLocked_ = event->isActive;
+        return false;
+    };
+
     // Release events are taken from the window, so a drag that ends outside the canvas still ends.
     const char* window = EMSCRIPTEN_EVENT_TARGET_WINDOW;
     emscripten_set_keydown_callback(window, this, false, onKeyDown);
@@ -97,6 +104,8 @@ Result<void> BrowserPlatform::Initialize() {
     emscripten_set_wheel_callback(canvas_.c_str(), this, false, onWheel);
     emscripten_set_blur_callback(window, this, false, onBlur);
     emscripten_set_visibilitychange_callback(this, false, onVisibility);
+    emscripten_set_pointerlockchange_callback(EMSCRIPTEN_EVENT_TARGET_DOCUMENT, this, false,
+                                              onLock);
     return {};
 }
 
@@ -114,6 +123,8 @@ void BrowserPlatform::Shutdown() noexcept {
     emscripten_set_wheel_callback(canvas_.c_str(), nullptr, false, nullptr);
     emscripten_set_blur_callback(window, nullptr, false, nullptr);
     emscripten_set_visibilitychange_callback(nullptr, false, nullptr);
+    emscripten_set_pointerlockchange_callback(EMSCRIPTEN_EVENT_TARGET_DOCUMENT, nullptr, false,
+                                              nullptr);
 }
 
 double BrowserPlatform::NowSeconds() const noexcept {
@@ -160,7 +171,7 @@ bool BrowserPlatform::OnKey(const EmscriptenKeyboardEvent& event, bool down) {
 
 bool BrowserPlatform::OnMouse(int type, const EmscriptenMouseEvent& event) {
     if (type == EMSCRIPTEN_EVENT_MOUSEMOVE) {
-        if (input_.pointerDown) {
+        if (input_.pointerDown || pointerLocked_) {
             input_.pointerDeltaX += static_cast<float>(event.movementX);
             input_.pointerDeltaY += static_cast<float>(event.movementY);
             ++input_.eventCount;
@@ -171,6 +182,10 @@ bool BrowserPlatform::OnMouse(int type, const EmscriptenMouseEvent& event) {
         return false;
     }
     const bool down = type == EMSCRIPTEN_EVENT_MOUSEDOWN;
+    if (down && lockPointer_ && !pointerLocked_) {
+        // The browser may refuse; dragging still turns the camera then.
+        emscripten_request_pointerlock(canvas_.c_str(), false);
+    }
     if (input_.pointerDown != down) {
         input_.pointerDown = down;
         ++input_.eventCount;

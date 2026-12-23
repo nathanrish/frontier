@@ -38,7 +38,22 @@ Cross-Origin-Opener-Policy: same-origin
 Cross-Origin-Embedder-Policy: require-corp
 ```
 
-Settings go in the URL, for example `?log=debug&workers=2&hud=0`. The full list is in [config.h](../engine/core/include/frontier/core/config.h).
+## Settings
+
+Settings go in the URL, for example `?hour=21&weather=storm`. The most useful:
+
+| Setting | Values |
+| --- | --- |
+| `quality` | `auto` (default), `low`, `medium`, `high`, `ultra` |
+| `hour`, `day-minutes` | Time of day at the start; real minutes per game day, where 0 stops the clock |
+| `weather` | `auto` (default), `clear`, `cloudy`, `rain`, `storm`, `fog` |
+| `camera` | `follow` (default), or `fly` for a free camera without the game |
+| `fresh=1` | Ignore the saved game |
+| `hud=1` | Show performance figures. F3 switches them while playing |
+
+The full list is in [config.h](../engine/core/include/frontier/core/config.h).
+
+`globalThis.frontier` in the browser console gives `telemetry()`, `status()` and `setPlayer(x, z)`, which moves the player.
 
 ## Browser tests
 
@@ -50,6 +65,14 @@ npx playwright test
 ```
 
 This drives the installed Google Chrome and Playwright's Firefox against `build/wasm-release/dist`. Firefox opens a real window, because it has no WebGPU adapter in headless mode. Set `FRONTIER_DIST` to test another build.
+
+`FRONTIER_SOFTWARE_GPU=1` runs the tests in Chrome without a GPU, as CI does.
+
+To take screenshots, start in `tests/browser` and give camera positions (`x,y,z,yaw,pitch`) or steps to play:
+
+```powershell
+node shot.mjs chrome town "camera=fly&hour=10" -75,3,0,-1.57,-0.05
+```
 
 ## Emscripten flags
 

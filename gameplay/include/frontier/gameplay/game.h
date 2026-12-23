@@ -1,16 +1,45 @@
 #pragma once
 
+#include "frontier/gameplay/collision.h"
+#include "frontier/gameplay/creatures.h"
+#include "frontier/gameplay/models.h"
+#include "frontier/gameplay/player.h"
+#include "frontier/gameplay/quest.h"
+#include "frontier/gameplay/save.h"
+#include "frontier/gameplay/settlement.h"
 #include "frontier/gameplay/sky.h"
 #include "frontier/gameplay/terrain_field.h"
+#include "frontier/gameplay/weather.h"
 #include "frontier/gameplay/world_view.h"
 #include "frontier/runtime/engine.h"
 
+#include <array>
 #include <memory>
+#include <optional>
 #include <string>
+#include <vector>
 
 namespace frontier {
 
-/// The FRONTIER game: owns the world and turns it into what the engine draws.
+/// What the player hears, for the sound code in the page. Levels are 0 to 1. Counters go up by one
+/// for each event. The order is a contract with web/audio.js.
+struct SoundState {
+    float wind{0.0F};
+    float rain{0.0F};
+    float river{0.0F};
+    float night{0.0F};
+    float fire{0.0F};
+    float swimming{0.0F};
+    float footsteps{0.0F}; ///< Counter.
+    float hoofbeats{0.0F}; ///< Counter.
+    float thunder{0.0F};   ///< Counter.
+    float progress{0.0F};  ///< Counter.
+    float talk{0.0F};      ///< Counter.
+    float whistle{0.0F};   ///< Counter.
+};
+
+/// The FRONTIER game: owns the world, applies the player's input to it, and turns it into what
+/// the engine draws.
 class Game final : public IApplication {
 public:
     Game(const RuntimeConfig& config, Logger& logger);
@@ -25,17 +54,96 @@ public:
     void OnStream(Renderer& renderer, JobSystem& jobs, const QualitySettings& quality) override;
     [[nodiscard]] std::string StatusJson() const override;
 
+    [[nodiscard]] SoundState Sound() const;
+    /// Empty while there is nothing to save, as with the free camera.
+    [[nodiscard]] std::string Save() const;
+    /// Leaves the game as it was when the text is not a valid save.
+    [[nodiscard]] Result<void> Restore(std::string_view text);
+
     /// Diagnostic: moves the free camera to a height above the ground.
     void PlaceCamera(Vec3 position, float yaw, float pitch);
+    /// Diagnostic: moves the player, and the horse next to them, onto the ground at a place.
+    void PlacePlayer(float x, float z);
     [[nodiscard]] const Camera& GetCamera() const noexcept { return camera_; }
+    [[nodiscard]] const Settlement& Town() const noexcept { return town_; }
 
 private:
+    enum class Action : std::uint8_t { None, Talk, Collect, Mount, Dismount };
+    /// A crate or barrel. It has a body only while there is ground under it.
+    struct Loose {
+        ModelPart part = ModelPart::Crate;
+        BodyTransform current;
+        BodyTransform previous;
+        BodyHandle body;
+    };
+    struct Dialog {
+        std::span<const Line> lines;
+        std::size_t index{0};
+    };
+    struct Meshes {
+        std::array<MeshHandle, kModelParts> parts{};
+        MeshHandle buildings;
+        MeshHandle windows;
+        MeshHandle wagon;
+        InstancesHandle identity;
+    };
+
+    [[nodiscard]] const Vec3& PlayerPosition() const;
+    void StepPlayer(float step);
+    void StepHorse(float step);
+    void StepLoose();
+    void UpdateAction();
+    void Interact();
+    void Mount();
+    void Dismount();
+    void Whistle();
+    void Say(std::string_view speaker, std::string_view text, float seconds);
+    [[nodiscard]] MoveIntent Intent() const;
+    void DrawActors(float alpha);
+    void DrawRain(const Vec3& eye);
+    void DrawBirds();
+    void AddLights(float lamps, RenderScene& scene) const;
+
     RuntimeConfig config_;
     Logger& logger_;
+    bool flying_;
     std::shared_ptr<const TerrainField> field_;
+    Settlement town_;
+    Bounds buildingBounds_;
+    Bounds wagonBounds_;
     WorldView view_;
+    std::unique_ptr<CollisionWorld> collision_;
+    std::unique_ptr<Walker> player_; // Both are empty when physics could not start.
+    std::unique_ptr<Walker> horse_;
+    Creatures creatures_;
+    WeatherDirector weather_;
+    Quest quest_;
+    std::vector<Loose> loose_;
+    HumanLook look_;
+
     Camera camera_;
-    Weather weather_;
+    FollowCamera follow_;
+    InputState input_;
+    float frameSeconds_{0.0F};
+    bool jumpQueued_{false};
+    bool interactQueued_{false};
+    bool whistleQueued_{false};
+
+    bool mounted_{false};
+    float horseCalled_{0.0F}; ///< Seconds the horse keeps coming.
+    float horseIdle_{0.0F};
+    float horseGrazing_{0.0F};
+    bool placed_{false}; ///< False until the ground under the player has loaded.
+    Action action_{Action::None};
+    std::optional<Entity> person_;
+    std::optional<Dialog> dialog_;
+    Line subtitle_;
+    float subtitleSeconds_{0.0F};
+    std::uint32_t talkCount_{0};
+    std::uint32_t whistleCount_{0};
+
+    DrawList draws_;
+    Meshes meshes_;
     double hour_{8.5};
     double seconds_{0.0};
 };

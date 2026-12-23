@@ -33,6 +33,7 @@ struct App {
                 emscripten_console_log(line.c_str());
             }
         });
+        platform.SetPointerLock(config.camera != "fly");
         platform.SetVisibilityListener([this](bool visible) { engine.SetVisible(visible); });
     }
 
@@ -76,6 +77,49 @@ EMSCRIPTEN_KEEPALIVE void frontier_set_camera(float x, float y, float z, float y
     if (g_app != nullptr) {
         g_app->game.PlaceCamera({x, y, z}, yaw, pitch);
     }
+}
+
+/// Diagnostic hook: puts the player on the ground at a place.
+EMSCRIPTEN_KEEPALIVE void frontier_set_player(float x, float z) {
+    if (g_app != nullptr) {
+        g_app->game.PlacePlayer(x, z);
+    }
+}
+
+/// Game state for the page as JSON. The pointer stays valid until the next call.
+EMSCRIPTEN_KEEPALIVE const char* frontier_status() {
+    static std::string json;
+    json = g_app != nullptr ? g_app->game.StatusJson() : "{}";
+    return json.c_str();
+}
+
+/// Sound levels and counters, in the order of SoundState. Valid until the next call.
+EMSCRIPTEN_KEEPALIVE const float* frontier_sound() {
+    static frontier::SoundState sound;
+    if (g_app != nullptr) {
+        sound = g_app->game.Sound();
+    }
+    return &sound.wind;
+}
+
+/// The current game as text, or an empty string. Valid until the next call.
+EMSCRIPTEN_KEEPALIVE const char* frontier_save() {
+    static std::string text;
+    text = g_app != nullptr ? g_app->game.Save() : std::string();
+    return text.c_str();
+}
+
+/// Continues from text that frontier_save returned earlier. Returns false when it is not valid.
+EMSCRIPTEN_KEEPALIVE bool frontier_restore(const char* text) {
+    if (g_app == nullptr || text == nullptr) {
+        return false;
+    }
+    const auto restored = g_app->game.Restore(text);
+    if (!restored) {
+        g_app->logger.Write(frontier::LogLevel::Warn, "save", "saved game ignored",
+                            {{"reason", frontier::Describe(restored.error())}});
+    }
+    return restored.has_value();
 }
 
 } // extern "C"

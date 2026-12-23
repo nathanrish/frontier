@@ -24,8 +24,9 @@ struct FrameUniforms {
     Vec4 cascadeEnds;
     Vec4 wind;
     Vec4 discColor;
+    std::array<Vec4, kMaxPointLights * 2> lights{};
 };
-static_assert(sizeof(FrameUniforms) == (5 * 64) + (9 * 16));
+static_assert(sizeof(FrameUniforms) == (5 * 64) + (25 * 16));
 
 /// Mirrors `Post` in shaders/post.wgsl.
 struct PostUniforms {
@@ -493,6 +494,14 @@ Result<RenderStats> Renderer::Render(const RenderScene& scene) {
                                            1.0F / static_cast<float>(std::max(atlasSize_, 1U))},
                            .wind = {env.wind.x, env.wind.y, 0.0F, quality_.grassDistance},
                            .discColor = Vec4(env.discColor, scene.farTerrainRadius)};
+    std::vector<PointLight> lights = scene.lights;
+    std::ranges::sort(lights, {}, [&](const PointLight& light) {
+        return glm::distance(light.position, scene.camera.position) - light.reach;
+    });
+    for (std::size_t i = 0; i < std::min(lights.size(), kMaxPointLights); ++i) {
+        uniforms.lights[i * 2] = Vec4(lights[i].position, lights[i].reach);
+        uniforms.lights[(i * 2) + 1] = Vec4(lights[i].color, 0.0F);
+    }
     const auto main = device_.PushUniforms(Bytes(uniforms));
     if (!main) {
         return std::unexpected(main.error());
