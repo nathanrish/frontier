@@ -83,14 +83,14 @@ jobs:
         with: { name: frontier-web, path: build/wasm-release/dist }
 
   browser-tests:
-    name: Browser tests (Chrome, software GPU, part ${{ matrix.part }} of 2)
+    name: Browser tests (Chrome, software GPU, ${{ matrix.suite }})
     needs: browser
     runs-on: windows-2022 # See tests/browser/playwright.config.mjs for why not Linux.
     timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2] # Drawing without a GPU is slow, so two machines share the tests.
+        suite: [game, smoke] # Drawing without a GPU is slow, so two machines share the tests.
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -104,7 +104,7 @@ jobs:
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1" # The runner already has Chrome.
         run: |
           npm ci
-          npx playwright test --trace off --project=chrome --shard=${{ matrix.part }}/2
+          npx playwright test ${{ matrix.suite }}.spec.mjs --trace off --project=chrome
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: "browser-test-report-${{ matrix.part }}", path: tests/browser/report }
+        with: { name: "browser-test-report-${{ matrix.suite }}", path: tests/browser/report }
