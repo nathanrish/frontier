@@ -1,9 +1,0 @@
-#pragma once
-
-#include <string_view>
-
-namespace frontier::shaders {
-
-inline constexpr std::string_view kLit = R"WGSL(@FRONTIER_LIT_WGSL@)WGSL";
-
-} // namespace frontier::shaders

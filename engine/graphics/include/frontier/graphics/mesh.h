@@ -7,19 +7,69 @@
 
 namespace frontier {
 
+/// Snorm8x4 from a direction; w is zero.
+[[nodiscard]] std::uint32_t PackNormal(const Vec3& normal);
+/// Unorm8x4 from components in [0, 1].
+[[nodiscard]] std::uint32_t PackColor(const Vec3& color, float alpha);
+
+/// Albedo is linear. Its alpha is the wind sway weight for objects, and rockiness for terrain.
 struct Vertex {
-    Vec3 position;
-    Vec3 normal;
+    Vec3 position{0.0F};
+    std::uint32_t normal{0};
+    std::uint32_t color{0};
 };
-static_assert(sizeof(Vertex) == 24);
+static_assert(sizeof(Vertex) == 20);
+
+/// Placement of one copy of a mesh.
+struct Instance {
+    Vec3 position{0.0F};
+    Vec3 scale{1.0F};
+    Vec4 rotation{0.0F, 0.0F, 0.0F, 1.0F}; ///< Quaternion as x, y, z, w.
+    std::uint32_t tint{0xFF808080U};       ///< Unorm8x4; 0.5 is neutral. Alpha 0 fades as grass.
+
+    void SetRotation(const Quat& q) { rotation = {q.x, q.y, q.z, q.w}; }
+};
+static_assert(sizeof(Instance) == 44);
 
 /// Indexed triangle list, counter-clockwise when seen from outside.
 struct MeshData {
     std::vector<Vertex> vertices;
     std::vector<std::uint32_t> indices;
+
+    [[nodiscard]] Bounds ComputeBounds() const;
 };
 
-/// Unit cube centred on the origin with flat normals.
-[[nodiscard]] MeshData MakeCube();
+/// Builds flat-shaded meshes from simple shapes. Shapes are placed with the current transform.
+class MeshBuilder {
+public:
+    void SetTransform(const Mat4& transform) { transform_ = transform; }
+    void ResetTransform() { transform_ = Mat4(1.0F); }
+    /// Sway is the wind weight at the top of the shape; the bottom gets swayBase.
+    void SetColor(const Vec3& color, float sway = 0.0F, float swayBase = -1.0F);
+
+    void Triangle(const Vec3& a, const Vec3& b, const Vec3& c);
+    void Quad(const Vec3& a, const Vec3& b, const Vec3& c, const Vec3& d);
+    void Box(const Vec3& center, const Vec3& size);
+    /// Vertical tapered prism with caps. A zero top radius makes a cone.
+    void Cylinder(const Vec3& base, float height, float bottomRadius, float topRadius, int sides);
+    /// Rounded shape; roughness displaces vertices by up to that fraction of the radius.
+    void Blob(const Vec3& center, const Vec3& radii, float roughness, std::uint64_t seed,
+              int detail = 1);
+    /// Tapered limb between two points with rounded ends.
+    void Limb(const Vec3& from, const Vec3& to, float fromRadius, float toRadius, int sides = 7);
+
+    [[nodiscard]] MeshData Take();
+
+private:
+    std::uint32_t Add(const Vec3& world, const Vec3& normal, float localHeight);
+
+    MeshData mesh_;
+    Mat4 transform_{1.0F};
+    Vec3 color_{0.5F};
+    float sway_{0.0F};
+    float swayBase_{0.0F};
+    float swayLow_{0.0F};
+    float swayHigh_{1.0F};
+};
 
 } // namespace frontier

@@ -1,0 +1,61 @@
+struct MeshVertex {
+    @location(0) position: vec3f,
+    @location(1) normal: vec4f,
+    @location(2) color: vec4f,      // rgb albedo, a wind sway weight
+}
+
+struct MeshInstance {
+    @location(3) position: vec3f,
+    @location(4) scale: vec3f,
+    @location(5) rotation: vec4f,
+    @location(6) tint: vec4f,       // rgb multiplier (0.5 is neutral), a below 0.5 fades like grass
+}
+
+struct MeshOutput {
+    @builtin(position) clip: vec4f,
+    @location(0) world: vec3f,
+    @location(1) normal: vec3f,
+    @location(2) color: vec4f,
+}
+
+fn rotate(q: vec4f, v: vec3f) -> vec3f {
+    let t = 2.0 * cross(q.xyz, v);
+    return v + q.w * t + cross(q.xyz, t);
+}
+
+fn place(vertex: MeshVertex, instance: MeshInstance) -> vec3f {
+    var scale = instance.scale;
+    if (instance.tint.a < 0.5) {
+        let distance = length(instance.position.xz - frame.camera_time.xz);
+        scale *= 1.0 - smoothstep(frame.wind.w * 0.7, frame.wind.w, distance);
+    }
+    var world = rotate(instance.rotation, vertex.position * scale) + instance.position;
+    if (vertex.color.a > 0.0) {
+        let phase = dot(instance.position.xz, vec2f(0.13, 0.17));
+        let gust = 0.6 + 0.4 * sin(frame.camera_time.w * 0.7 - dot(world.xz, vec2f(0.03, 0.02)));
+        let sway = sin(frame.camera_time.w * 2.1 + phase + world.y * 0.4) * 0.35 + 0.4;
+        world += vec3f(frame.wind.x, 0.0, frame.wind.y) * (vertex.color.a * gust * sway);
+    }
+    return world;
+}
+
+@vertex
+fn vs_main(vertex: MeshVertex, instance: MeshInstance) -> MeshOutput {
+    var out: MeshOutput;
+    out.world = place(vertex, instance);
+    out.clip = frame.view_projection * vec4f(out.world, 1.0);
+    out.normal = rotate(instance.rotation, vertex.normal.xyz / max(instance.scale, vec3f(0.001)));
+    out.color = vec4f(vertex.color.rgb * instance.tint.rgb * 2.0, vertex.color.a);
+    return out;
+}
+
+// Used with the light's matrix in view_projection.
+@vertex
+fn vs_shadow(vertex: MeshVertex, instance: MeshInstance) -> @builtin(position) vec4f {
+    return frame.view_projection * vec4f(place(vertex, instance), 1.0);
+}
+
+@vertex
+fn vs_shadow_terrain(@location(0) position: vec3f) -> @builtin(position) vec4f {
+    return frame.view_projection * vec4f(position, 1.0);
+}

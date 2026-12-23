@@ -37,6 +37,25 @@ void JobSystem::Submit(JobGroup& group, Job job) {
     wake_.notify_one();
 }
 
+void JobSystem::SubmitBackground(JobGroup& group, Job job) {
+    Entry entry{std::move(job), group.pending_};
+    entry.pending->fetch_add(1, std::memory_order_relaxed);
+    if (workers_.empty()) {
+        Run(entry);
+        return;
+    }
+    {
+        const std::scoped_lock lock(mutex_);
+        background_.push_back(std::move(entry));
+    }
+    wake_.notify_one();
+}
+
+bool JobSystem::BackgroundReady() const {
+    const std::size_t limit = std::max<std::size_t>(1, workers_.size() - 1);
+    return !background_.empty() && backgroundRunning_ < limit;
+}
+
 void JobSystem::Wait(const JobGroup& group) {
     while (!group.Done()) {
         if (!TryRunOne()) {
@@ -81,16 +100,31 @@ void JobSystem::Run(Entry& entry) {
 void JobSystem::WorkerLoop() {
     while (true) {
         Entry entry;
+        bool background = false;
         {
             std::unique_lock lock(mutex_);
-            wake_.wait(lock, [this] { return stopping_ || !queue_.empty(); });
-            if (queue_.empty()) {
+            wake_.wait(lock, [this] { return stopping_ || !queue_.empty() || BackgroundReady(); });
+            if (!queue_.empty()) {
+                entry = std::move(queue_.front());
+                queue_.pop_front();
+            } else if (BackgroundReady()) {
+                entry = std::move(background_.front());
+                background_.pop_front();
+                ++backgroundRunning_;
+                background = true;
+            } else {
+                // Stopping. Whoever holds the last background slots also drains that queue.
                 return;
             }
-            entry = std::move(queue_.front());
-            queue_.pop_front();
         }
         Run(entry);
+        if (background) {
+            {
+                const std::scoped_lock lock(mutex_);
+                --backgroundRunning_;
+            }
+            wake_.notify_one();
+        }
     }
 }
 

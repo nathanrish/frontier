@@ -3,6 +3,7 @@
 #include <gtest/gtest.h>
 
 #include <atomic>
+#include <thread>
 #include <vector>
 
 namespace frontier {
@@ -44,6 +45,29 @@ TEST_P(JobSystemTest, DestructorFinishesQueuedJobs) {
     }
     EXPECT_EQ(done.load(), 200);
     EXPECT_TRUE(group.Done());
+}
+
+TEST_P(JobSystemTest, BackgroundJobsFinishAndNeverHoldUpAFrame) {
+    JobSystem jobs(GetParam());
+    std::atomic<bool> release{GetParam() == 0};
+    std::atomic<int> done{0};
+    JobGroup background;
+    for (int i = 0; i < 8; ++i) {
+        jobs.SubmitBackground(background, [&] {
+            while (!release) {
+                std::this_thread::yield();
+            }
+            ++done;
+        });
+    }
+    std::atomic<int> visited{0};
+    jobs.ParallelFor(64, 1, [&](std::size_t, std::size_t) { ++visited; });
+    EXPECT_EQ(visited.load(), 64);
+    release = true;
+    while (!background.Done()) {
+        std::this_thread::yield();
+    }
+    EXPECT_EQ(done.load(), 8);
 }
 
 INSTANTIATE_TEST_SUITE_P(Workers, JobSystemTest, testing::Values(0U, 1U, 4U));

@@ -33,6 +33,16 @@ public:
     /// Fills the scene; alpha blends the previous and current fixed step.
     virtual void OnExtract(double alpha, RenderScene& scene) = 0;
     virtual void OnShutdown() noexcept = 0;
+
+    /// A device is ready and the renderer is empty: called at the start and after device loss.
+    virtual Result<void> OnGraphicsReady(Renderer& /*renderer*/) { return {}; }
+    /// Every GPU handle is dead. The renderer they came from is already gone.
+    virtual void OnGraphicsLost() noexcept {}
+    /// Runs once per frame before OnExtract. Uploads and releases GPU data here.
+    virtual void OnStream(Renderer& /*renderer*/, JobSystem& /*jobs*/,
+                          const QualitySettings& /*quality*/) {}
+    /// Game state for telemetry and the page around the canvas: one JSON object.
+    [[nodiscard]] virtual std::string StatusJson() const { return "{}"; }
 };
 
 enum class EngineState : std::uint8_t { Created, WaitingForDevice, Running, Failed, Stopped };
@@ -59,6 +69,10 @@ struct TelemetrySnapshot {
     Camera camera;
     std::string adapter;
     std::string lastError;
+    QualityTier quality{QualityTier::Medium};
+    float renderScale{1.0F};
+    std::uint64_t gpuBytes{0};
+    std::string game{"{}"};
 };
 
 [[nodiscard]] std::string ToJson(const TelemetrySnapshot& snapshot);
@@ -114,6 +128,7 @@ private:
     std::unique_ptr<rhi::IDevice> device_;
     std::unique_ptr<Renderer> renderer_; // Declared after device_: must be destroyed first.
     RenderScene scene_;
+    AdaptiveQuality quality_;
 
     SampleWindow frameMs_;
     SampleWindow cpuMs_;

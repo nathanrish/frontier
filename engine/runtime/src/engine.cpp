@@ -25,7 +25,8 @@ Engine::Engine(const RuntimeConfig& config, IPlatform& platform, IApplication& a
                Logger& logger, rhi::DeviceFactory deviceFactory)
     : config_(config), platform_(platform), application_(application), logger_(logger),
       deviceFactory_(std::move(deviceFactory)), frameAllocator_(persistent_, kFrameAllocatorBytes),
-      frameClock_(config.maxFrameDeltaSeconds), fixedClock_(1.0 / config.fixedHz) {}
+      frameClock_(config.maxFrameDeltaSeconds), fixedClock_(1.0 / config.fixedHz),
+      quality_(ParseQualityTier(config.quality)) {}
 
 Engine::~Engine() {
     Shutdown();
@@ -70,7 +71,10 @@ void Engine::RequestDevice() {
 }
 
 void Engine::ReleaseGraphics() noexcept {
-    renderer_.reset();
+    if (renderer_ != nullptr) {
+        renderer_.reset();
+        application_.OnGraphicsLost();
+    }
     device_.reset();
 }
 
@@ -111,6 +115,10 @@ bool Engine::UpdateDevice() {
             Fail(initialized.error());
             return false;
         }
+        if (auto ready = application_.OnGraphicsReady(*renderer_); !ready) {
+            Fail(ready.error());
+            return false;
+        }
         const rhi::DeviceInfo& info = device_->Info();
         logger_.Write(LogLevel::Info, "graphics", "device ready",
                       {{"backend", info.backend},
@@ -145,10 +153,14 @@ void Engine::RenderFrame() {
     }
     const std::uint32_t limit = device_->Info().maxTextureDimension2D;
     surface_ = {std::min(surface_.width, limit), std::min(surface_.height, limit)};
-    if (auto resized = renderer_->Resize(surface_); !resized) {
-        Fail(resized.error());
+    const QualitySettings settings = SettingsFor(quality_.Tier());
+    if (auto configured = renderer_->Configure(surface_, settings, quality_.RenderScale());
+        !configured) {
+        Fail(configured.error());
         return;
     }
+    application_.OnStream(*renderer_, *jobs_, settings);
+    scene_.Clear();
     application_.OnExtract(fixedClock_.Alpha(), scene_);
     const auto rendered = renderer_->Render(scene_);
     if (!rendered) {
@@ -180,7 +192,9 @@ bool Engine::Tick() {
     if (state_ == EngineState::Failed) {
         return false;
     }
-    cpuMs_.Add((platform_.NowSeconds() - start) * 1000.0);
+    const double cpu = (platform_.NowSeconds() - start) * 1000.0;
+    cpuMs_.Add(cpu);
+    quality_.Update(frameClock_.RawDelta() * 1000.0, cpu, device_->LastGpuFrameMs());
     ++frames_;
     if (consecutiveRecoveries_ > 0 && frames_ % kStableFramesAfterRecovery == 0) {
         consecutiveRecoveries_ = 0;
@@ -232,6 +246,9 @@ TelemetrySnapshot Engine::Snapshot() const {
     snapshot.inputEvents = inputEvents_;
     snapshot.camera = scene_.camera;
     snapshot.lastError = lastError_;
+    snapshot.quality = quality_.Tier();
+    snapshot.renderScale = quality_.RenderScale();
+    snapshot.game = application_.StatusJson();
     if (jobs_ != nullptr) {
         snapshot.workers = jobs_->WorkerCount();
         snapshot.jobs = jobs_->CompletedJobs();
@@ -239,6 +256,7 @@ TelemetrySnapshot Engine::Snapshot() const {
     if (device_ != nullptr) {
         const rhi::DeviceInfo& info = device_->Info();
         snapshot.gpuTiming = info.gpuTiming;
+        snapshot.gpuBytes = device_->ResourceBytes();
         snapshot.gpuErrors += device_->ErrorCount();
         snapshot.adapter = info.vendor + " " + info.architecture;
         if (device_->ErrorCount() > 0) {

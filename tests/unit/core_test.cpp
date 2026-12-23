@@ -140,12 +140,18 @@ TEST(Config, ParsesKnownKeys) {
     EXPECT_EQ(config->workers, 2U);
     EXPECT_DOUBLE_EQ(config->fixedHz, 30.0);
     EXPECT_EQ(config->maxFrames, 10U);
+    const auto world =
+        ParseConfig(std::array<std::string_view, 3>{"quality=low", "hour=21.5", "weather=rain"});
+    ASSERT_TRUE(world.has_value());
+    EXPECT_EQ(world->quality, "low");
+    EXPECT_EQ(world->weather, "rain");
+    EXPECT_DOUBLE_EQ(world->startHour, 21.5);
 }
 
 TEST(Config, RejectsBadInputWithStructuredError) {
     for (const std::string_view bad :
          {"workers", "workers=-1", "workers=two", "workers=1.5", "fixed-hz=0", "max-delta=nan",
-          "log=loud", "colour=red", "frames="}) {
+          "log=loud", "colour=red", "frames=", "quality=best", "hour=24", "fresh=2"}) {
         const auto config = ParseConfig(std::array{bad});
         ASSERT_FALSE(config.has_value()) << bad;
         EXPECT_EQ(config.error().code, ErrorCode::InvalidArgument);

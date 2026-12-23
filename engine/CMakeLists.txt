@@ -2,6 +2,7 @@ add_subdirectory(core)
 add_subdirectory(jobs)
 add_subdirectory(platform)
 add_subdirectory(graphics)
+add_subdirectory(world)
 add_subdirectory(runtime)
 
 if(FRONTIER_BUILD_BROWSER)

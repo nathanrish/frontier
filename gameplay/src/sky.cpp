@@ -1,0 +1,74 @@
+#include "frontier/gameplay/sky.h"
+
+#include <cmath>
+#include <numbers>
+
+namespace frontier {
+
+const std::array<WeatherPreset, 5>& WeatherPresets() {
+    static constexpr std::array<WeatherPreset, 5> kPresets{{{"clear", {0.12F, 0.0F, 0.0F, 0.25F}},
+                                                            {"cloudy", {0.62F, 0.0F, 0.08F, 0.45F}},
+                                                            {"rain", {0.88F, 0.6F, 0.25F, 0.6F}},
+                                                            {"storm", {1.0F, 1.0F, 0.35F, 1.0F}},
+                                                            {"fog", {0.55F, 0.0F, 1.0F, 0.08F}}}};
+    return kPresets;
+}
+
+Weather Blend(const Weather& from, const Weather& to, float amount) {
+    return {std::lerp(from.clouds, to.clouds, amount), std::lerp(from.rain, to.rain, amount),
+            std::lerp(from.fog, to.fog, amount), std::lerp(from.wind, to.wind, amount)};
+}
+
+Environment EvaluateEnvironment(double hour, const Weather& weather, double seconds,
+                                float wetness) {
+    const auto angle = static_cast<float>((hour - 6.0) / 12.0 * std::numbers::pi);
+    const Vec3 sun = glm::normalize(Vec3{std::cos(angle), std::sin(angle), 0.38F});
+    const Vec3 moon = glm::normalize(Vec3{-std::cos(angle), -std::sin(angle), 0.30F});
+    const float day = Smoothstep(-0.12F, 0.22F, sun.y);
+    const float low = (1.0F - Smoothstep(0.05F, 0.42F, sun.y)) * Smoothstep(-0.20F, 0.0F, sun.y);
+    const float cover = weather.clouds;
+
+    Environment env;
+    const float sunStrength = Smoothstep(-0.02F, 0.14F, sun.y);
+    if (sunStrength > 0.0F) {
+        env.toSun = sun;
+        const Vec3 warm{3.3F, 1.55F, 0.62F};
+        const Vec3 white{3.3F, 3.0F, 2.55F};
+        env.sunColor = glm::mix(warm, white, Smoothstep(0.03F, 0.42F, sun.y)) * sunStrength;
+        env.discColor = env.sunColor * 9.0F;
+    } else {
+        env.toSun = moon;
+        env.sunColor = Vec3{0.085F, 0.115F, 0.180F} * Smoothstep(0.02F, 0.25F, moon.y);
+        env.discColor = Vec3{1.1F, 1.15F, 1.2F};
+    }
+    env.sunColor *= 1.0F - (0.25F * cover);
+
+    env.skyZenith = glm::mix(Vec3{0.0035F, 0.0060F, 0.0160F}, Vec3{0.085F, 0.215F, 0.520F}, day);
+    env.skyHorizon = glm::mix(Vec3{0.0110F, 0.0165F, 0.0330F}, Vec3{0.480F, 0.600F, 0.740F}, day);
+    env.skyHorizon = glm::mix(env.skyHorizon, Vec3{0.780F, 0.370F, 0.165F}, low * 0.62F);
+    env.skyZenith = glm::mix(env.skyZenith, Vec3{0.110F, 0.120F, 0.270F}, low * 0.45F);
+    // Under cloud, the sky turns to an even, darker grey.
+    const float grey = Smoothstep(0.3F, 1.0F, cover);
+    const float level = glm::dot(env.skyHorizon, Vec3{0.3F, 0.5F, 0.2F});
+    const float gloom = 1.0F - (0.45F * weather.rain);
+    env.skyZenith = glm::mix(env.skyZenith, Vec3{0.62F, 0.66F, 0.72F} * level * gloom, grey * 0.9F);
+    env.skyHorizon =
+        glm::mix(env.skyHorizon, Vec3{0.92F, 0.95F, 1.0F} * level * gloom, grey * 0.85F);
+    env.ambientGround = glm::mix(Vec3{0.008F, 0.009F, 0.012F}, Vec3{0.190F, 0.150F, 0.105F}, day);
+
+    const float night = 1.0F - Smoothstep(-0.32F, -0.12F, sun.y);
+    env.stars = night * (1.0F - cover) * 0.8F;
+    env.cloudCover = cover;
+    env.wetness = wetness;
+    const float mist = 0.35F * low;
+    env.fogDensity = 0.00022F + (0.00025F * mist) + (0.0007F * weather.rain) +
+                     (0.0085F * weather.fog * weather.fog);
+    env.fogFalloff = 0.010F + (0.012F * weather.fog);
+    env.exposure = std::lerp(std::lerp(1.0F, 2.6F, night), 0.62F, day);
+    env.saturation = 1.08F - (0.22F * weather.rain);
+    env.wind = Vec2{0.9F, 0.42F} * (0.15F + (0.95F * weather.wind));
+    env.timeSeconds = static_cast<float>(std::fmod(seconds, 36000.0));
+    return env;
+}
+
+} // namespace frontier

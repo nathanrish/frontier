@@ -1,4 +1,3 @@
-#include "frontier/gameplay/demo_scene.h"
 #include "frontier/graphics/null_device.h"
 #include "frontier/runtime/engine.h"
 
@@ -37,11 +36,34 @@ public:
     int shutdowns{0};
 };
 
+/// Records what the engine asks of it.
+class FakeApplication final : public IApplication {
+public:
+    void OnStart() override { ++starts; }
+    void OnFrame(const InputState& input, double) override { keyHeld = input.IsDown(Key::W); }
+    void OnFixedUpdate(double, JobSystem&) override { ++steps; }
+    void OnExtract(double alpha, RenderScene&) override { lastAlpha = alpha; }
+    void OnShutdown() noexcept override { ++shutdowns; }
+    Result<void> OnGraphicsReady(Renderer&) override {
+        ++graphicsReady;
+        return {};
+    }
+    void OnGraphicsLost() noexcept override { ++graphicsLost; }
+
+    int starts{0};
+    int shutdowns{0};
+    int graphicsReady{0};
+    int graphicsLost{0};
+    std::uint64_t steps{0};
+    double lastAlpha{0.0};
+    bool keyHeld{false};
+};
+
 class EngineTest : public testing::Test {
 protected:
     std::unique_ptr<Engine> Make(RuntimeConfig config = {}) {
         config.workers = 2;
-        return std::make_unique<Engine>(config, platform, scene, logger, [this] {
+        return std::make_unique<Engine>(config, platform, application, logger, [this] {
             auto created = std::make_unique<rhi::NullDevice>(initialState);
             device = created.get();
             ++devicesCreated;
@@ -56,7 +78,7 @@ protected:
     }
 
     FakePlatform platform;
-    DemoScene scene;
+    FakeApplication application;
     Logger logger{LogLevel::Off};
     rhi::NullDevice* device{nullptr};
     rhi::DeviceState initialState{rhi::DeviceState::Ready};
@@ -102,6 +124,8 @@ TEST_F(EngineTest, RecoversFromDeviceLossKeepingSimulation) {
     EXPECT_EQ(after.deviceRecoveries, 1U);
     EXPECT_EQ(devicesCreated, 2);
     EXPECT_GT(after.fixedSteps, before.fixedSteps);
+    EXPECT_EQ(application.graphicsReady, 2);
+    EXPECT_EQ(application.graphicsLost, 1);
 }
 
 TEST_F(EngineTest, GivesUpAfterRepeatedLoss) {
@@ -157,16 +181,14 @@ TEST_F(EngineTest, FollowsResizeAndSkipsEmptySurface) {
     EXPECT_EQ(device->FramesPresented(), 2U);
 }
 
-TEST_F(EngineTest, InputMovesCamera) {
+TEST_F(EngineTest, PassesInputToTheApplication) {
     const auto engine = Make();
     ASSERT_TRUE(engine->Start().has_value());
-    Run(*engine, 1);
-    const Vec3 start = scene.GetCamera().position;
     platform.input.Set(Key::W, true);
-    platform.input.pointerDeltaX = 10.0F;
-    Run(*engine, 30);
-    EXPECT_GT(glm::distance(scene.GetCamera().position, start), 1.0F);
-    EXPECT_LT(scene.GetCamera().yaw, 0.0F);
+    Run(*engine, 2);
+    EXPECT_TRUE(application.keyHeld);
+    EXPECT_GE(application.lastAlpha, 0.0);
+    EXPECT_LT(application.lastAlpha, 1.0);
 }
 
 TEST_F(EngineTest, StopsAfterFrameLimitAndEscapesJson) {

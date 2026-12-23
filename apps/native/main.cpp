@@ -1,5 +1,5 @@
 // Native entry point. Runs the same engine core without rendering (ADR-017).
-#include "frontier/gameplay/demo_scene.h"
+#include "frontier/gameplay/game.h"
 #include "frontier/graphics/null_device.h"
 #include "frontier/native/headless_platform.h"
 #include "frontier/runtime/engine.h"
@@ -27,8 +27,8 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "%s\n", frontier::Format(record).c_str());
     });
     frontier::HeadlessPlatform platform;
-    frontier::DemoScene scene;
-    frontier::Engine engine(*config, platform, scene, logger,
+    frontier::Game game(*config, logger);
+    frontier::Engine engine(*config, platform, game, logger,
                             [] { return std::make_unique<frontier::rhi::NullDevice>(); });
     if (!engine.Start()) {
         return 1;

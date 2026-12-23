@@ -2,10 +2,12 @@
 
 #include "frontier/graphics/rhi.h"
 
+#include <vector>
+
 namespace frontier::rhi {
 
 /// Device that validates calls and handles but draws nothing. Used by the native build, which does
-/// not render in M0, and by unit tests.
+/// not render yet (ADR-017), and by unit tests.
 class NullDevice final : public IDevice {
 public:
     explicit NullDevice(DeviceState initial = DeviceState::Ready);
@@ -17,13 +19,24 @@ public:
 
     [[nodiscard]] Result<BufferHandle> CreateBuffer(const BufferDesc& desc) override;
     [[nodiscard]] Result<TextureHandle> CreateTexture(const TextureDesc& desc) override;
+    [[nodiscard]] Result<TextureSetHandle>
+    CreateTextureSet(std::span<const TextureBinding> bindings) override;
     [[nodiscard]] Result<PipelineHandle> CreatePipeline(const PipelineDesc& desc) override;
     void Destroy(BufferHandle handle) override;
     void Destroy(TextureHandle handle) override;
+    void Destroy(TextureSetHandle handle) override;
     void Destroy(PipelineHandle handle) override;
+    [[nodiscard]] std::uint64_t ResourceBytes() const noexcept override { return bytes_; }
+
     [[nodiscard]] Result<void> ConfigureSurface(SurfaceExtent extent) override;
-    [[nodiscard]] Result<void> BeginFrame(const PassDesc& pass) override;
-    [[nodiscard]] Result<void> DrawIndexed(const DrawDesc& draw) override;
+    [[nodiscard]] Result<void> BeginFrame() override;
+    [[nodiscard]] Result<TransientSlice> PushUniforms(std::span<const std::byte> data) override;
+    [[nodiscard]] Result<TransientSlice> PushVertices(std::span<const std::byte> data) override;
+    [[nodiscard]] Result<void> BeginPass(const PassDesc& pass) override;
+    void SetViewport(std::uint32_t x, std::uint32_t y, std::uint32_t width,
+                     std::uint32_t height) override;
+    [[nodiscard]] Result<void> Draw(const DrawDesc& draw) override;
+    void EndPass() override;
     void EndFrame() override;
     [[nodiscard]] double LastGpuFrameMs() const noexcept override { return -1.0; }
     void SimulateLoss() override;
@@ -34,18 +47,33 @@ public:
     [[nodiscard]] SurfaceExtent Surface() const noexcept { return surface_; }
 
 private:
+    struct Texture {
+        TextureFormat format;
+        SurfaceExtent extent;
+    };
     struct Pipeline {
         std::uint32_t uniformSize;
+        std::vector<TextureSlot> textures;
+        std::vector<std::uint32_t> strides;
+        ColorTarget color;
+        DepthMode depth;
     };
 
     DeviceState state_;
     Error lastError_;
     DeviceInfo info_;
     HandlePool<std::size_t, BufferTag> buffers_;
-    HandlePool<SurfaceExtent, TextureTag> textures_;
+    HandlePool<Texture, TextureTag> textures_;
+    HandlePool<std::vector<TextureSlot>, TextureSetTag> sets_;
     HandlePool<Pipeline, PipelineTag> pipelines_;
+    std::uint64_t bytes_{0};
     SurfaceExtent surface_;
+    std::uint32_t uniformBytes_{0};
+    std::uint32_t vertexBytes_{0};
     bool inFrame_{false};
+    bool inPass_{false};
+    ColorTarget passColor_{ColorTarget::None};
+    bool passDepth_{false};
     std::uint64_t frames_{0};
 };
 

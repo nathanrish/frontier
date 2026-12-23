@@ -66,15 +66,13 @@ jobs:
           done
 
   browser:
-    name: Browser
+    name: Browser build
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: "3.13" }
-      - uses: actions/setup-node@v4
-        with: { node-version: "24" }
       - run: python tools/setup_toolchain.py wasm
       - name: Build
         run: |
@@ -83,12 +81,25 @@ jobs:
           cmake --build --preset wasm-release
       - uses: actions/upload-artifact@v4
         with: { name: frontier-web, path: build/wasm-release/dist }
-      - name: Browser tests (Chromium, software GPU)
+
+  browser-tests:
+    name: Browser tests (Chrome, software GPU)
+    needs: browser
+    runs-on: windows-2022 # See tests/browser/playwright.config.mjs for why not Linux.
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: "24" }
+      - uses: actions/download-artifact@v4
+        with: { name: frontier-web, path: build/wasm-release/dist }
+      - name: Test
         working-directory: tests/browser
-        env: { FRONTIER_SOFTWARE_GPU: "1" }
+        env:
+          FRONTIER_SOFTWARE_GPU: "1"
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1" # The runner already has Chrome.
         run: |
           npm ci
-          npx playwright install --with-deps chromium
           npx playwright test --trace off --project=chrome
       - uses: actions/upload-artifact@v4
         if: always()

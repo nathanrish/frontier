@@ -3,7 +3,9 @@ add_library(frontier_options INTERFACE)
 
 target_compile_options(frontier_options INTERFACE
     -Wall -Wextra -Wpedantic -Wshadow -Wconversion -Wsign-conversion -Wnon-virtual-dtor
-    -Wold-style-cast -Woverloaded-virtual -Wnull-dereference -Wimplicit-fallthrough -Werror)
+    -Wold-style-cast -Woverloaded-virtual -Wnull-dereference -Wimplicit-fallthrough -Werror
+    # Leaving fields at their defaults is what designated initialisers are for.
+    -Wno-missing-designated-field-initializers)
 
 if(EMSCRIPTEN)
     # Exceptions and RTTI are off in the browser build: smaller code, and errors use std::expected.

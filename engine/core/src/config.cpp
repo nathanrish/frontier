@@ -1,5 +1,7 @@
 #include "frontier/core/config.h"
 
+#include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdlib>
 #include <optional>
@@ -39,6 +41,20 @@ Error Invalid(std::string_view argument, std::string_view reason) {
             .context = {}};
 }
 
+struct Choice {
+    std::string_view key;
+    std::string RuntimeConfig::* target;
+    std::span<const std::string_view> allowed;
+};
+
+constexpr std::array<std::string_view, 5> kQualities{"auto", "low", "medium", "high", "ultra"};
+constexpr std::array<std::string_view, 2> kCameras{"follow", "fly"};
+constexpr std::array<std::string_view, 6> kWeathers{"auto", "clear", "cloudy",
+                                                    "rain", "storm", "fog"};
+constexpr std::array<Choice, 3> kChoices{{{"quality", &RuntimeConfig::quality, kQualities},
+                                          {"camera", &RuntimeConfig::camera, kCameras},
+                                          {"weather", &RuntimeConfig::weather, kWeathers}}};
+
 } // namespace
 
 Result<RuntimeConfig> ParseConfig(std::span<const std::string_view> arguments) {
@@ -64,6 +80,15 @@ Result<RuntimeConfig> ParseConfig(std::span<const std::string_view> arguments) {
             continue;
         }
 
+        const auto choice = std::ranges::find(kChoices, key, &Choice::key);
+        if (choice != kChoices.end()) {
+            if (std::ranges::find(choice->allowed, value) == choice->allowed.end()) {
+                return std::unexpected(Invalid(original, "not one of the allowed values"));
+            }
+            config.*(choice->target) = value;
+            continue;
+        }
+
         const auto number = ParseNumber(value);
         const bool integral = number && *number >= 0.0 && std::floor(*number) == *number;
         if (key == "fixed-hz") {
@@ -86,6 +111,21 @@ Result<RuntimeConfig> ParseConfig(std::span<const std::string_view> arguments) {
                 return std::unexpected(Invalid(original, "frames must be a whole number"));
             }
             config.maxFrames = static_cast<std::uint64_t>(*number);
+        } else if (key == "hour") {
+            if (!number || *number < 0.0 || *number >= 24.0) {
+                return std::unexpected(Invalid(original, "hour must be within 0 to 24"));
+            }
+            config.startHour = *number;
+        } else if (key == "day-minutes") {
+            if (!number || *number < 0.0 || *number > 1440.0) {
+                return std::unexpected(Invalid(original, "day-minutes must be within 0 to 1440"));
+            }
+            config.dayMinutes = *number;
+        } else if (key == "fresh") {
+            if (!integral || *number > 1.0) {
+                return std::unexpected(Invalid(original, "fresh must be 0 or 1"));
+            }
+            config.freshStart = *number > 0.0;
         } else {
             return std::unexpected(Invalid(original, "unknown setting"));
         }

@@ -8,6 +8,7 @@ The rules come from the handover's [module contracts](handover/03_MODULE_CONTRAC
 | `frontier_jobs` | `engine/jobs` | Worker threads and job scheduling |
 | `frontier_platform` | `engine/platform` | Platform and input interfaces |
 | `frontier_graphics` | `engine/graphics` | Rendering interface (RHI), renderer, camera, shaders, null device |
+| `frontier_world` | `engine/world` | Streaming of square cells around a focus point |
 | `frontier_runtime` | `engine/runtime` | Engine lifecycle, frame loop, telemetry |
 | `frontier_webgpu` | `engine/webgpu` | WebGPU device. The only module that includes `webgpu.h` |
 | `frontier_browser` | `engine/browser` | Browser events, canvas and memory through Emscripten |
@@ -27,4 +28,4 @@ The rules come from the handover's [module contracts](handover/03_MODULE_CONTRAC
 
 ## Threads
 
-The main thread owns the platform, the GPU device and all engine state. Workers run only jobs, and a job may not call the GPU or the browser.
+The main thread owns the platform, the GPU device and all engine state. Workers run only jobs, and a job may not call the GPU or the browser. Jobs that span frames, such as building terrain, go to a background queue that never delays a frame.

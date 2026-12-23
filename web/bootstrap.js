@@ -14,7 +14,9 @@ function render(t) {
     `frame ms  ${range(t.frameMs)}`,
     `cpu ms    ${range(t.cpuMs)}`,
     `gpu ms    ${t.gpuMs ? range(t.gpuMs) : 'not measured'}`,
-    `draws     ${t.drawCalls}   triangles ${t.triangles}`,
+    `draws     ${t.drawCalls}   triangles ${(t.triangles / 1000).toFixed(0)}k`,
+    `quality   ${t.quality} at ${(t.renderScale * 100).toFixed(0)}%   gpu ${(t.gpuBytes / 1048576).toFixed(0)} MB`,
+    `chunks    ${t.game.chunksActive} active, ${t.game.chunksPending} pending`,
     `heap      ${(t.memory.heapBytes / 1048576).toFixed(0)} MB   workers ${t.workers}`,
     `surface   ${t.width} x ${t.height}`,
   ].join('\n');
@@ -40,6 +42,7 @@ async function start() {
   globalThis.frontier = {
     telemetry,
     simulateDeviceLoss: () => module._frontier_simulate_device_loss(),
+    setCamera: (x, y, z, yaw, pitch) => module._frontier_set_camera(x, y, z, yaw, pitch),
   };
 
   const showHud = new URLSearchParams(location.search).get('hud') !== '0';

@@ -1,6 +1,6 @@
 // Browser entry point. Composes the engine with the browser platform and the WebGPU device.
 #include "frontier/browser/browser_platform.h"
-#include "frontier/gameplay/demo_scene.h"
+#include "frontier/gameplay/game.h"
 #include "frontier/runtime/engine.h"
 #include "frontier/webgpu/webgpu_device.h"
 
@@ -20,8 +20,8 @@ constexpr const char* kCanvas = "#frontier-canvas";
 
 struct App {
     explicit App(const frontier::RuntimeConfig& config)
-        : logger(config.logLevel), platform(kCanvas),
-          engine(config, platform, scene, logger,
+        : logger(config.logLevel), platform(kCanvas), game(config, logger),
+          engine(config, platform, game, logger,
                  [this] { return frontier::rhi::CreateWebGpuDevice(logger, kCanvas); }) {
         logger.AddSink([](const frontier::LogRecord& record) {
             const std::string line = frontier::Format(record);
@@ -38,7 +38,7 @@ struct App {
 
     frontier::Logger logger;
     frontier::BrowserPlatform platform;
-    frontier::DemoScene scene;
+    frontier::Game game;
     frontier::Engine engine;
 };
 
@@ -68,6 +68,13 @@ EMSCRIPTEN_KEEPALIVE const char* frontier_telemetry() {
 EMSCRIPTEN_KEEPALIVE void frontier_simulate_device_loss() {
     if (g_app != nullptr && g_app->engine.Device() != nullptr) {
         g_app->engine.Device()->SimulateLoss();
+    }
+}
+
+/// Diagnostic hook: places the free camera (camera=fly). Heights are above the ground.
+EMSCRIPTEN_KEEPALIVE void frontier_set_camera(float x, float y, float z, float yaw, float pitch) {
+    if (g_app != nullptr) {
+        g_app->game.PlaceCamera({x, y, z}, yaw, pitch);
     }
 }
 

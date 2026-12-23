@@ -1,0 +1,3 @@
+add_library(frontier_world INTERFACE)
+target_include_directories(frontier_world INTERFACE include)
+target_link_libraries(frontier_world INTERFACE frontier_core frontier_jobs)

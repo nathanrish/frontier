@@ -1,32 +1,89 @@
 #pragma once
 
 #include "frontier/graphics/camera.h"
+#include "frontier/graphics/culling.h"
+#include "frontier/graphics/mesh.h"
+#include "frontier/graphics/quality.h"
 #include "frontier/graphics/rhi.h"
 
+#include <array>
 #include <cstdint>
+#include <span>
 #include <vector>
 
 namespace frontier {
 
-struct RenderObject {
-    Mat4 transform{1.0F};
-    Vec3 color{1.0F};
+using MeshHandle = Handle<struct GpuMeshTag>;
+using InstancesHandle = Handle<struct GpuInstancesTag>;
+
+/// Light, sky and weather for one frame. Colours are linear.
+struct Environment {
+    Vec3 toSun{0.4F, 0.7F, 0.5F}; ///< Unit vector towards the main light, sun or moon.
+    Vec3 sunColor{3.0F, 2.8F, 2.4F};
+    Vec3 discColor{40.0F, 36.0F, 28.0F};
+    Vec3 skyZenith{0.12F, 0.28F, 0.62F};
+    Vec3 skyHorizon{0.55F, 0.68F, 0.82F};
+    Vec3 ambientGround{0.20F, 0.17F, 0.13F};
+    float stars{0.0F};
+    float cloudCover{0.2F};
+    float wetness{0.0F};
+    float fogDensity{0.0006F};
+    float fogFalloff{0.012F};
+    float exposure{0.9F};
+    float saturation{1.05F};
+    Vec2 wind{0.35F, 0.15F};
+    float timeSeconds{0.0F};
+};
+
+enum class Material : std::uint8_t {
+    Terrain,    ///< World-space mesh, no instances.
+    FarTerrain, ///< As Terrain, hidden near the camera.
+    Object,     ///< Instanced, back faces culled.
+    Foliage,    ///< Instanced, both faces drawn.
+};
+
+/// A draw of GPU-resident data. Skipped when its bounds are out of view.
+struct StaticDraw {
+    MeshHandle mesh;
+    InstancesHandle instances; ///< Ignored for terrain materials.
+    std::uint32_t count{1};
+    Bounds bounds;
+    Material material{Material::Object};
+    bool castsShadow{true};
+    std::uint8_t lod{0}; ///< For terrain: picks the shared index buffer.
+};
+
+/// Instances that change every frame, uploaded when drawn.
+struct DynamicBatch {
+    MeshHandle mesh;
+    std::vector<Instance> instances;
+    bool castsShadow{true};
 };
 
 /// Plain data extracted from the simulation. The renderer never reads world state directly.
 struct RenderScene {
     Camera camera;
-    Vec3 sunDirection{-0.4F, -1.0F, -0.3F}; ///< Direction light travels; need not be normalised.
-    Vec3 skyColor{0.55F, 0.68F, 0.82F};
-    std::vector<RenderObject> objects;
+    Environment environment;
+    float farTerrainRadius{0.0F}; ///< FarTerrain is hidden within this distance of the camera.
+    std::vector<StaticDraw> statics;
+    std::vector<DynamicBatch> dynamics;
+
+    void Clear() {
+        statics.clear();
+        dynamics.clear();
+    }
 };
 
 struct RenderStats {
     std::uint32_t drawCalls{0};
     std::uint32_t triangles{0};
+    std::uint32_t instances{0};
+    std::uint32_t culled{0};
 };
 
-/// Forward renderer for lit cubes. Borrows the device, which must outlive it. Main thread only.
+/// Forward HDR renderer: cascaded shadow maps, scene pass, then post-processing at full surface
+/// size. Borrows the device, which must outlive it. Main thread only. Every GPU resource made
+/// through it dies with it.
 class Renderer {
 public:
     explicit Renderer(rhi::IDevice& device) : device_(device) {}
@@ -35,18 +92,90 @@ public:
     Renderer& operator=(const Renderer&) = delete;
 
     [[nodiscard]] Result<void> Initialize();
-    /// Reconfigures the surface and depth buffer. Does nothing when the size is unchanged.
-    [[nodiscard]] Result<void> Resize(SurfaceExtent extent);
+    /// One index list per terrain level of detail, shared by every terrain mesh that was created
+    /// without its own. Call at most once.
+    [[nodiscard]] Result<void> SetTerrainIndices(std::span<const std::vector<std::uint32_t>> lists);
+
+    /// Applies the surface size and quality. Rebuilds render targets only when something changed.
+    [[nodiscard]] Result<void> Configure(SurfaceExtent surface, const QualitySettings& quality,
+                                         float renderScale);
     [[nodiscard]] Result<RenderStats> Render(const RenderScene& scene);
 
+    /// Mesh indices may be empty for terrain, which uses the shared lists.
+    [[nodiscard]] Result<MeshHandle> CreateMesh(std::string_view label, const MeshData& mesh);
+    [[nodiscard]] Result<InstancesHandle> CreateInstances(std::span<const Instance> instances);
+    void Destroy(MeshHandle handle);
+    void Destroy(InstancesHandle handle);
+
+    [[nodiscard]] SurfaceExtent SceneExtent() const noexcept { return sceneExtent_; }
+
 private:
+    static constexpr std::size_t kCascades = 3;
+
+    struct Mesh {
+        rhi::BufferHandle vertices;
+        rhi::BufferHandle indices;
+        std::uint32_t indexCount{0};
+    };
+    struct IndexList {
+        rhi::BufferHandle buffer;
+        std::uint32_t count{0};
+    };
+    struct Cascade {
+        Mat4 matrix{1.0F};
+        rhi::TransientSlice uniforms;
+    };
+    struct PreparedBatch {
+        MeshHandle mesh;
+        rhi::TransientSlice instances;
+        std::uint32_t count{0};
+        bool castsShadow{true};
+    };
+
+    [[nodiscard]] Result<void> CreatePipelines();
+    [[nodiscard]] Result<void> RebuildTargets();
+    void ReleaseTargets();
+    [[nodiscard]] std::array<Mat4, kCascades> CascadeMatrices(const RenderScene& scene) const;
+    [[nodiscard]] Result<void> DrawShadows(const RenderScene& scene,
+                                           const std::array<Cascade, kCascades>& cascades);
+    [[nodiscard]] Result<void> DrawScene(const RenderScene& scene, const Mat4& viewProjection,
+                                         rhi::TransientSlice uniforms);
+    [[nodiscard]] Result<void> DrawStatic(const StaticDraw& draw, rhi::PipelineHandle pipeline,
+                                          rhi::TransientSlice uniforms, bool shadow);
+    [[nodiscard]] Result<void> DrawBatches(rhi::PipelineHandle pipeline,
+                                           rhi::TransientSlice uniforms, bool shadow);
+
     rhi::IDevice& device_;
-    rhi::PipelineHandle pipeline_;
-    rhi::BufferHandle cubeVertices_;
-    rhi::BufferHandle cubeIndices_;
-    std::uint32_t cubeIndexCount_{0};
-    rhi::TextureHandle depth_;
-    SurfaceExtent extent_;
+    HandlePool<Mesh, GpuMeshTag> meshes_;
+    HandlePool<rhi::BufferHandle, GpuInstancesTag> instances_;
+    std::vector<MeshHandle> liveMeshes_;
+    std::vector<InstancesHandle> liveInstances_;
+    std::vector<IndexList> terrainIndices_;
+
+    rhi::PipelineHandle terrain_;
+    rhi::PipelineHandle farTerrain_;
+    rhi::PipelineHandle object_;
+    rhi::PipelineHandle foliage_;
+    rhi::PipelineHandle sky_;
+    rhi::PipelineHandle water_;
+    rhi::PipelineHandle post_;
+    rhi::PipelineHandle shadowTerrain_;
+    rhi::PipelineHandle shadowObject_;
+    rhi::PipelineHandle shadowFoliage_;
+
+    rhi::TextureHandle sceneColor_;
+    rhi::TextureHandle sceneDepth_;
+    rhi::TextureHandle shadowAtlas_;
+    rhi::TextureSetHandle sceneSet_;
+    rhi::TextureSetHandle shadowSet_;
+
+    SurfaceExtent surface_;
+    SurfaceExtent sceneExtent_;
+    QualitySettings quality_;
+    std::uint32_t atlasSize_{0};
+    std::array<float, kCascades> cascadeEnds_{};
+    std::vector<PreparedBatch> batches_;
+    RenderStats stats_;
 };
 
 } // namespace frontier

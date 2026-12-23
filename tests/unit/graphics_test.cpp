@@ -5,6 +5,9 @@
 
 #include <gtest/gtest.h>
 
+#include <optional>
+#include <vector>
+
 namespace frontier {
 namespace {
 
@@ -23,34 +26,110 @@ TEST(Camera, ProjectionUsesZeroToOneDepth) {
     EXPECT_NEAR(farPoint.z / farPoint.w, 1.0F, 1e-4F);
 }
 
-TEST(Mesh, CubeTrianglesFaceOutwards) {
-    const MeshData cube = MakeCube();
-    ASSERT_EQ(cube.indices.size(), 36U);
-    for (std::size_t i = 0; i < cube.indices.size(); i += 3) {
-        const Vertex& a = cube.vertices.at(cube.indices[i]);
-        const Vertex& b = cube.vertices.at(cube.indices[i + 1]);
-        const Vertex& c = cube.vertices.at(cube.indices[i + 2]);
-        const Vec3 face = glm::cross(b.position - a.position, c.position - a.position);
-        EXPECT_GT(glm::dot(face, a.normal), 0.0F) << "triangle " << i / 3;
+/// Every triangle of a convex shape must wind so that its normal points away from the middle.
+void ExpectOutward(const MeshData& mesh, const Vec3& center) {
+    ASSERT_FALSE(mesh.indices.empty());
+    for (std::size_t i = 0; i < mesh.indices.size(); i += 3) {
+        const Vec3 a = mesh.vertices.at(mesh.indices[i]).position;
+        const Vec3 b = mesh.vertices.at(mesh.indices[i + 1]).position;
+        const Vec3 c = mesh.vertices.at(mesh.indices[i + 2]).position;
+        EXPECT_GT(glm::dot(glm::cross(b - a, c - a), ((a + b + c) / 3.0F) - center), 0.0F)
+            << "triangle " << i / 3;
     }
 }
 
-TEST(Renderer, DrawsSceneAndReleasesEverything) {
+TEST(MeshBuilder, ShapesFaceOutwards) {
+    MeshBuilder builder;
+    builder.Box({1.0F, 2.0F, 3.0F}, {1.0F, 2.0F, 3.0F});
+    ExpectOutward(builder.Take(), {1.0F, 2.0F, 3.0F});
+    builder.Cylinder({0.0F, 0.0F, 0.0F}, 2.0F, 1.0F, 0.5F, 7);
+    ExpectOutward(builder.Take(), {0.0F, 1.0F, 0.0F});
+    builder.Blob({0.0F, 1.0F, 0.0F}, {1.0F, 2.0F, 1.0F}, 0.1F, 3);
+    ExpectOutward(builder.Take(), {0.0F, 1.0F, 0.0F});
+    builder.Limb({0.0F, 0.0F, 0.0F}, {1.0F, 2.0F, 0.5F}, 0.3F, 0.3F);
+    ExpectOutward(builder.Take(), {0.5F, 1.0F, 0.25F});
+}
+
+TEST(Mesh, PacksNormalsAndColors) {
+    EXPECT_EQ(PackNormal({1.0F, -1.0F, 0.0F}), 0x0000817FU);
+    EXPECT_EQ(PackColor({1.0F, 0.0F, 0.5F}, 1.0F), 0xFF8000FFU);
+}
+
+TEST(Frustum, KeepsWhatIsInViewAndRejectsTheRest) {
+    const Camera camera;
+    const Frustum frustum(camera.Projection(1.0F) * camera.View());
+    const auto box = [](const Vec3& center) { return Bounds{center - 1.0F, center + 1.0F}; };
+    EXPECT_TRUE(frustum.Intersects(box({0.0F, 0.0F, -10.0F})));
+    EXPECT_TRUE(frustum.Intersects(box({0.0F, 0.0F, 0.0F})));
+    EXPECT_FALSE(frustum.Intersects(box({0.0F, 0.0F, 10.0F})));
+    EXPECT_FALSE(frustum.Intersects(box({50.0F, 0.0F, -10.0F})));
+    EXPECT_FALSE(frustum.Intersects(box({0.0F, 0.0F, -900.0F})));
+}
+
+TEST(AdaptiveQuality, StepsDownUnderLoadAndRecoversSlowly) {
+    AdaptiveQuality quality(std::nullopt);
+    const auto run = [&](int frames, double frameMs, double gpuMs) {
+        for (int i = 0; i < frames; ++i) {
+            quality.Update(frameMs, 1.0, gpuMs);
+        }
+    };
+    run(3000, 16.6, 4.0);
+    EXPECT_EQ(quality.Tier(), QualityTier::Ultra);
+    EXPECT_FLOAT_EQ(quality.RenderScale(), 1.0F);
+    run(3000, 40.0, 38.0);
+    EXPECT_EQ(quality.Tier(), QualityTier::Low);
+    EXPECT_FLOAT_EQ(quality.RenderScale(), 0.5F);
+    run(100, 5000.0, 38.0); // Hitches are ignored.
+    EXPECT_FLOAT_EQ(quality.RenderScale(), 0.5F);
+
+    AdaptiveQuality fixed(QualityTier::High);
+    for (int i = 0; i < 3000; ++i) {
+        fixed.Update(40.0, 1.0, 38.0);
+    }
+    EXPECT_EQ(fixed.Tier(), QualityTier::High);
+    EXPECT_FLOAT_EQ(fixed.RenderScale(), 0.5F);
+}
+
+TEST(Renderer, DrawsCullsAndReleasesEverything) {
     rhi::NullDevice device;
     {
         Renderer renderer(device);
         ASSERT_TRUE(renderer.Initialize().has_value());
-        ASSERT_TRUE(renderer.Resize({640, 480}).has_value());
+        const QualitySettings quality = SettingsFor(QualityTier::Low);
+        ASSERT_TRUE(renderer.Configure({640, 480}, quality, 1.0F).has_value());
+        MeshBuilder builder;
+        builder.Box({0.0F, 0.0F, 0.0F}, {1.0F, 1.0F, 1.0F});
+        const auto mesh = renderer.CreateMesh("box", builder.Take());
+        ASSERT_TRUE(mesh.has_value());
+        const auto instances = renderer.CreateInstances(std::vector<Instance>(3));
+        ASSERT_TRUE(instances.has_value());
+
         RenderScene scene;
-        scene.objects.resize(3);
+        const auto place = [&](float z) {
+            scene.statics.push_back({.mesh = *mesh,
+                                     .instances = *instances,
+                                     .count = 3,
+                                     .bounds = {Vec3{-1.0F, -1.0F, z - 1.0F}, {1.0F, 1.0F, z}},
+                                     .castsShadow = false});
+        };
+        place(-5.0F);
+        place(50.0F);
+        scene.dynamics.push_back({.mesh = *mesh, .instances = std::vector<Instance>(2)});
         const auto stats = renderer.Render(scene);
         ASSERT_TRUE(stats.has_value());
-        EXPECT_EQ(stats->drawCalls, 3U);
-        EXPECT_EQ(stats->triangles, 36U);
+        EXPECT_EQ(stats->culled, 1U);
+        // One visible static, the batch in three cascades and the view, then sky, water and post.
+        EXPECT_EQ(stats->drawCalls, 8U);
+        EXPECT_EQ(stats->instances, 3U + (4U * 2U));
+
         const std::size_t before = device.LiveResources();
-        ASSERT_TRUE(renderer.Resize({800, 600}).has_value());
+        ASSERT_TRUE(renderer.Configure({800, 600}, quality, 0.7F).has_value());
         EXPECT_EQ(device.LiveResources(), before);
-        EXPECT_FALSE(renderer.Resize({0, 600}).has_value());
+        EXPECT_FALSE(renderer.Configure({0, 600}, quality, 1.0F).has_value());
+
+        // Draws of things that no longer exist are skipped.
+        renderer.Destroy(*mesh);
+        renderer.Destroy(*instances);
         EXPECT_TRUE(renderer.Render(scene).has_value());
     }
     EXPECT_EQ(device.LiveResources(), 0U);
@@ -59,13 +138,16 @@ TEST(Renderer, DrawsSceneAndReleasesEverything) {
 
 TEST(NullDevice, RejectsStaleHandles) {
     rhi::NullDevice device;
-    const auto texture = device.CreateTexture({.label = "depth", .extent = {4, 4}});
+    const auto texture = device.CreateTexture(
+        {.label = "depth", .format = rhi::TextureFormat::Depth32Float, .extent = {4, 4}});
     ASSERT_TRUE(texture.has_value());
     ASSERT_TRUE(device.ConfigureSurface({4, 4}).has_value());
     device.Destroy(*texture);
-    const auto frame = device.BeginFrame({.depth = *texture});
-    ASSERT_FALSE(frame.has_value());
-    EXPECT_EQ(frame.error().code, ErrorCode::StaleHandle);
+    ASSERT_TRUE(device.BeginFrame().has_value());
+    const auto pass = device.BeginPass({.color = rhi::ColorTarget::None, .depth = *texture});
+    ASSERT_FALSE(pass.has_value());
+    EXPECT_EQ(pass.error().code, ErrorCode::StaleHandle);
+    device.EndFrame();
 }
 
 } // namespace
