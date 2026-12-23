@@ -1,0 +1,25 @@
+{
+  "emsdk": {
+    "version": "7.0.5",
+    "commit": "5ae2b4675db7bf3f066f9b2c74f6e45837e2c0dd"
+  },
+  "vcpkg": {
+    "version": "2026.10.16",
+    "commit": "9eec002df1cd109f8f104cd966a763daf9751489"
+  },
+  "llvm-windows": {
+    "version": "23.1.7",
+    "url": "https://github.com/llvm/llvm-project/releases/download/llvmorg-23.1.7/clang+llvm-23.1.7-x86_64-pc-windows-msvc.tar.zst",
+    "sha256": "525654af41500b4ead89a02f1657d23fc1351ffb3950a936155fd19bf77c5322"
+  },
+  "emdawnwebgpu": {
+    "version": "v20261105.214757",
+    "url": "https://github.com/google/dawn/releases/download/v20261105.214757/emdawnwebgpu_pkg-v20261105.214757.zip",
+    "sha512": "ad5cfd55ee87d4b878360a180295e368eca53677c97029e7ab40f6a1b655b41d40579f3290edc9d4ba4d48246367860c893dd475bb0a71dd78c491a0e69a364c"
+  },
+  "python": {
+    "cmake": "4.5.1",
+    "ninja": "1.13.2",
+    "zstandard": "0.26.0"
+  }
+}

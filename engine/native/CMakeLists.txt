@@ -1,0 +1,3 @@
+add_library(frontier_native STATIC src/headless_platform.cpp)
+target_include_directories(frontier_native PUBLIC include)
+target_link_libraries(frontier_native PUBLIC frontier_platform)

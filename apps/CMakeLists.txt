@@ -1,0 +1,6 @@
+if(FRONTIER_BUILD_BROWSER)
+    add_subdirectory(browser)
+endif()
+if(FRONTIER_BUILD_NATIVE)
+    add_subdirectory(native)
+endif()

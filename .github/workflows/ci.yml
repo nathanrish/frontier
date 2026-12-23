@@ -1,0 +1,95 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  VCPKG_DISABLE_METRICS: "1"
+
+jobs:
+  windows:
+    name: Windows native
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.13" }
+      - uses: actions/cache@v4
+        with:
+          path: .toolchain
+          key: toolchain-windows-native-${{ hashFiles('toolchain.json', 'tools/setup_toolchain.py') }}
+      - run: python tools/setup_toolchain.py native
+      - name: Formatting
+        shell: bash
+        run: git ls-files '*.h' '*.cpp' | xargs .toolchain/llvm/bin/clang-format.exe --dry-run --Werror
+      - name: Debug build and tests
+        run: ./tools/build.ps1 native-debug -Test
+      - name: Static analysis
+        shell: bash
+        run: |
+          git ls-files 'engine/*.cpp' 'gameplay/*.cpp' 'apps/native/*.cpp' \
+            | grep -vE '^engine/(webgpu|browser)/' \
+            | xargs -P 4 -n 2 .toolchain/llvm/bin/clang-tidy.exe -p build/native-debug --quiet
+      - name: Sanitizer build and tests
+        run: ./tools/build.ps1 native-sanitizer -Test
+
+  linux:
+    name: Linux native
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.13" }
+      - name: Install Clang 23
+        run: |
+          curl -sSfL https://apt.llvm.org/llvm.sh -o /tmp/llvm.sh
+          sudo bash /tmp/llvm.sh 23
+      - run: python tools/setup_toolchain.py native
+      - name: Build and test
+        run: |
+          export PATH="$PWD/.toolchain/venv/bin:$PATH"
+          for preset in linux-debug linux-tsan; do
+            cmake --preset $preset
+            cmake --build --preset $preset
+            ctest --preset $preset
+          done
+
+  browser:
+    name: Browser
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.13" }
+      - uses: actions/setup-node@v4
+        with: { node-version: "24" }
+      - run: python tools/setup_toolchain.py wasm
+      - name: Build
+        run: |
+          export PATH="$PWD/.toolchain/venv/bin:$PATH"
+          cmake --preset wasm-release
+          cmake --build --preset wasm-release
+      - uses: actions/upload-artifact@v4
+        with: { name: frontier-web, path: build/wasm-release/dist }
+      - name: Browser tests (Chromium, software GPU)
+        working-directory: tests/browser
+        env: { FRONTIER_SOFTWARE_GPU: "1" }
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+          npx playwright test --trace off --project=chrome
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: browser-test-report, path: tests/browser/report }

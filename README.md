@@ -1,0 +1,21 @@
+# FRONTIER
+
+An open-world game engine and proof of concept, written in C++23 and run in the browser through WebAssembly and WebGPU. It is inspired by immersive open-world western games and contains no third-party game content.
+
+- **Where the project stands and what comes next:** [docs/ROADMAP.md](docs/ROADMAP.md)
+- **Build, test and run:** [docs/BUILD.md](docs/BUILD.md)
+- **Code layout and module rules:** [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
+- **Decisions made during the build:** [docs/adr](docs/adr)
+- **Original plan:** [docs/handover](docs/handover/README.md)
+
+## Quick start on Windows
+
+You need Git, Python 3.11 or later, Node 20 or later, and Visual Studio 2022 Build Tools with the C++ workload. Everything else is pinned and downloaded into `.toolchain/`.
+
+```powershell
+python tools/setup_toolchain.py
+.\tools\build.ps1 wasm-release
+node tools/serve.mjs
+```
+
+Then open <http://localhost:8080> in Firefox or Chrome.

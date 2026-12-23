@@ -1,0 +1,52 @@
+#include "frontier/jobs/job_system.h"
+
+#include <gtest/gtest.h>
+
+#include <atomic>
+#include <vector>
+
+namespace frontier {
+namespace {
+
+class JobSystemTest : public testing::TestWithParam<std::uint32_t> {};
+
+TEST_P(JobSystemTest, ParallelForVisitsEachIndexOnce) {
+    JobSystem jobs(GetParam());
+    std::vector<std::atomic<int>> visits(1000);
+    jobs.ParallelFor(visits.size(), 7, [&](std::size_t begin, std::size_t end) {
+        for (std::size_t i = begin; i < end; ++i) {
+            ++visits[i];
+        }
+    });
+    for (const auto& count : visits) {
+        EXPECT_EQ(count.load(), 1);
+    }
+    jobs.ParallelFor(0, 1, [](std::size_t, std::size_t) { FAIL(); });
+}
+
+TEST_P(JobSystemTest, NestedWaitDoesNotDeadlock) {
+    JobSystem jobs(GetParam());
+    std::atomic<int> total{0};
+    jobs.ParallelFor(16, 1, [&](std::size_t, std::size_t) {
+        jobs.ParallelFor(16, 1, [&](std::size_t, std::size_t) { ++total; });
+    });
+    EXPECT_EQ(total.load(), 256);
+}
+
+TEST_P(JobSystemTest, DestructorFinishesQueuedJobs) {
+    std::atomic<int> done{0};
+    JobGroup group;
+    {
+        JobSystem jobs(GetParam());
+        for (int i = 0; i < 200; ++i) {
+            jobs.Submit(group, [&] { ++done; });
+        }
+    }
+    EXPECT_EQ(done.load(), 200);
+    EXPECT_TRUE(group.Done());
+}
+
+INSTANTIATE_TEST_SUITE_P(Workers, JobSystemTest, testing::Values(0U, 1U, 4U));
+
+} // namespace
+} // namespace frontier

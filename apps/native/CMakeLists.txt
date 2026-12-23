@@ -1,0 +1,6 @@
+add_executable(frontier_headless main.cpp)
+target_link_libraries(frontier_headless PRIVATE frontier_gameplay frontier_native)
+frontier_copy_sanitizer_runtime(frontier_headless)
+if(FRONTIER_BUILD_TESTS)
+    add_test(NAME headless_run COMMAND frontier_headless frames=120)
+endif()

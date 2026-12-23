@@ -1,0 +1,3 @@
+add_library(frontier_browser STATIC src/browser_platform.cpp)
+target_include_directories(frontier_browser PUBLIC include)
+target_link_libraries(frontier_browser PUBLIC frontier_platform)

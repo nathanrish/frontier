@@ -1,0 +1,7 @@
+html, body { margin: 0; height: 100%; overflow: hidden; background: #1c1a17; color: #f1e9da; font: 14px/1.5 system-ui, sans-serif; }
+#frontier-canvas { display: block; width: 100vw; height: 100vh; outline: none; touch-action: none; cursor: grab; }
+#frontier-canvas:active { cursor: grabbing; }
+#hud { position: fixed; left: 12px; top: 12px; padding: 8px 12px; background: rgb(20 17 13 / 65%); border-radius: 6px; font: 12px/1.6 ui-monospace, Consolas, monospace; white-space: pre; pointer-events: none; }
+#hud:empty { display: none; }
+#message { position: fixed; inset: 0; display: grid; place-content: center; padding: 24px; text-align: center; background: #1c1a17; white-space: pre-line; }
+#message[hidden] { display: none; }

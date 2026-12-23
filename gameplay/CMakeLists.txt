@@ -1,0 +1,3 @@
+add_library(frontier_gameplay STATIC src/demo_scene.cpp)
+target_include_directories(frontier_gameplay PUBLIC include)
+target_link_libraries(frontier_gameplay PUBLIC frontier_runtime)

@@ -1,0 +1,3 @@
+add_library(frontier_platform INTERFACE)
+target_include_directories(frontier_platform INTERFACE include)
+target_link_libraries(frontier_platform INTERFACE frontier_core)

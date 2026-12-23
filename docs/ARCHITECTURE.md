@@ -1,0 +1,30 @@
+# Code layout
+
+The rules come from the handover's [module contracts](handover/03_MODULE_CONTRACTS.md). Each public header documents its own ownership, threading and failure behaviour.
+
+| Module | Folder | Owns |
+| --- | --- | --- |
+| `frontier_core` | `engine/core` | Errors, logging, clocks, allocators, handles, configuration, maths types |
+| `frontier_jobs` | `engine/jobs` | Worker threads and job scheduling |
+| `frontier_platform` | `engine/platform` | Platform and input interfaces |
+| `frontier_graphics` | `engine/graphics` | Rendering interface (RHI), renderer, camera, shaders, null device |
+| `frontier_runtime` | `engine/runtime` | Engine lifecycle, frame loop, telemetry |
+| `frontier_webgpu` | `engine/webgpu` | WebGPU device. The only module that includes `webgpu.h` |
+| `frontier_browser` | `engine/browser` | Browser events, canvas and memory through Emscripten |
+| `frontier_native` | `engine/native` | Windowless native platform |
+| `frontier_gameplay` | `gameplay` | Game code |
+| Entry points | `apps/browser`, `apps/native` | Put the pieces together |
+| Page | `web` | HTML and the small JavaScript bootstrap |
+
+## A frame
+
+1. The browser calls `Engine::Tick`.
+2. The engine checks the GPU device. If it was lost, the engine builds a new device and renderer while the simulation state stays as it is.
+3. Input is sampled once, and the application's per-frame update runs.
+4. Fixed 60 Hz simulation steps run. Independent work goes to the job system.
+5. The application fills a `RenderScene`, blending the last two steps.
+6. The renderer records and submits it. The browser presents when the callback returns.
+
+## Threads
+
+The main thread owns the platform, the GPU device and all engine state. Workers run only jobs, and a job may not call the GPU or the browser.

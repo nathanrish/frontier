@@ -1,0 +1,13 @@
+add_subdirectory(core)
+add_subdirectory(jobs)
+add_subdirectory(platform)
+add_subdirectory(graphics)
+add_subdirectory(runtime)
+
+if(FRONTIER_BUILD_BROWSER)
+    add_subdirectory(webgpu)
+    add_subdirectory(browser)
+endif()
+if(FRONTIER_BUILD_NATIVE)
+    add_subdirectory(native)
+endif()
