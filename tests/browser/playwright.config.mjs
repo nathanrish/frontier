@@ -11,7 +11,7 @@ const software = process.env.FRONTIER_SOFTWARE_GPU === '1';
 export default defineConfig({
   testDir: '.',
   outputDir: 'results',
-  timeout: software ? 240_000 : 60_000,
+  timeout: software ? 400_000 : 60_000,
   expect: { timeout: software ? 100_000 : 20_000 },
   workers: 1, // Tests share one GPU, and frame timing is part of what they check.
   reporter: [['list'], ['html', { open: 'never', outputFolder: 'report' }]],
@@ -32,6 +32,10 @@ export default defineConfig({
             ? [
                 '--enable-unsafe-webgpu',
                 '--use-webgpu-adapter=swiftshader',
+                // Chrome must draw the page itself in software too. Without these two, it keeps
+                // losing the WebGPU device on a machine with no GPU, and then stops drawing.
+                '--use-angle=swiftshader',
+                '--enable-unsafe-swiftshader',
                 '--disable-gpu-watchdog', // It mistakes slow drawing for a hang.
               ]
             : [],
