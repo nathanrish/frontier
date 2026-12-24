@@ -48,6 +48,12 @@ struct GangShot {
     BodyHandle body; ///< What it struck instead.
 };
 
+/// Where things are on a body as it is drawn, which depends on the models in use.
+struct BodyShape {
+    std::function<Pose(const AnimalMotion&)> seat{SaddleSeat}; ///< Relative to the horse.
+    std::function<Vec3(const HumanDraw&)> muzzle{MuzzleOf};    ///< Of the revolver, in the world.
+};
+
 /// Silas Cole and the people who ride with him.
 class Gang {
 public:
@@ -64,6 +70,7 @@ public:
 
     explicit Gang(std::shared_ptr<const TerrainField> field) : field_(std::move(field)) {}
 
+    void SetShape(BodyShape shape) { shape_ = std::move(shape); }
     [[nodiscard]] Result<void> Spawn(PhysicsWorld& physics, const AmbushSite& site);
     /// Only the leader, on his horse and tied, for a game that continues after the fight.
     [[nodiscard]] Result<void> SpawnCaptive(PhysicsWorld& physics, const Vec3& near);
@@ -91,6 +98,8 @@ public:
     [[nodiscard]] const std::vector<GangShot>& Shots() const noexcept { return shots_; }
     /// Still in the fight, the leader included.
     [[nodiscard]] std::size_t Standing() const;
+    /// The chest of the nearest outlaw who is out of cover and still fights.
+    [[nodiscard]] std::optional<Vec3> Nearest(const Vec3& from) const;
     [[nodiscard]] std::optional<Mood> LeaderMood() const;
     [[nodiscard]] Vec3 LeaderPosition() const;
     [[nodiscard]] bool LeaderDead() const noexcept { return leaderDead_; }
@@ -136,7 +145,8 @@ private:
     [[nodiscard]] Result<Outlaw*> Add(PhysicsWorld& physics, Role role, const Vec3& at,
                                       bool mounted);
     [[nodiscard]] static AnimalMotion Gait(const Outlaw& outlaw, float alpha, float seconds);
-    [[nodiscard]] static HumanLimbs LimbsOf(const Outlaw& outlaw, float alpha, float seconds);
+    [[nodiscard]] HumanDraw DrawnOf(const Outlaw& outlaw, float alpha, float seconds) const;
+    [[nodiscard]] HumanLimbs LimbsOf(const Outlaw& outlaw, float alpha, float seconds) const;
     [[nodiscard]] static HorseLimbs HorseLimbsOf(const Outlaw& outlaw, float alpha, float seconds);
     [[nodiscard]] static HumanMotion MotionOf(const Outlaw& outlaw, float alpha, float seconds);
     [[nodiscard]] static Vec3 PositionOf(const Outlaw& outlaw);
@@ -153,6 +163,7 @@ private:
                              const PhysicsWorld& physics) const;
 
     std::shared_ptr<const TerrainField> field_;
+    BodyShape shape_;
     std::vector<Vec3> escape_;
     std::vector<Outlaw> outlaws_;
     std::vector<GangShot> shots_;

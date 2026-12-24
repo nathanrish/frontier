@@ -8,7 +8,7 @@ namespace frontier {
 namespace {
 
 constexpr float kRange = 170.0F;
-constexpr float kGangDamage = 14.0F;
+constexpr float kGangDamage = 12.0F;
 constexpr Vec3 kEarth{0.400F, 0.310F, 0.210F};
 constexpr Vec3 kCoatDust{0.230F, 0.110F, 0.090F};
 

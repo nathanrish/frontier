@@ -281,4 +281,12 @@ void Figure::Animate(const HumanMotion& motion, std::vector<JointMatrix>& matric
     skeleton_.Pose(pose, matrices);
 }
 
+Vec3 MuzzleOf(const HumanDraw& person) {
+    const HumanLimbs limbs =
+        person.limbs ? *person.limbs : PoseHuman(person.root, person.look, person.motion);
+    return (limbs[static_cast<std::size_t>(HumanLimb::RightForearm)] *
+            RevolverGrip(person.look.height) * Pose{kMuzzle})
+        .position;
+}
+
 } // namespace frontier

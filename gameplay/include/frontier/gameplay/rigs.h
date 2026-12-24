@@ -130,6 +130,8 @@ void DrawAnimal(DrawList& list, const Pose& root, Species species, const Vec3& c
                 const AnimalMotion& motion);
 
 /// Where a rider's seat is, relative to the horse root, for the same motion.
+/// The end of the barrel, relative to the grip.
+inline constexpr Vec3 kMuzzle{0.0F, 0.055F, -0.28F};
 [[nodiscard]] Pose SaddleSeat(const AnimalMotion& motion);
 
 /// Wing beat runs from -1 to 1.

@@ -22,6 +22,11 @@ export function createInterface() {
   goal.textContent = '◆';
   byId('compass').append(goal);
 
+  const threat = document.createElement('span');
+  threat.className = 'threat';
+  threat.textContent = '●';
+  byId('compass').append(threat);
+
   /** Places a mark on the compass strip, which shows 75 degrees either side of straight ahead. */
   function place(mark, bearing, heading, clamp) {
     let offset = between(bearing, heading);
@@ -65,6 +70,8 @@ export function createInterface() {
       marks.forEach((mark, i) => place(mark, i * 45, status.heading, false));
       goal.hidden = status.markerBearing === undefined;
       if (!goal.hidden) place(goal, status.markerBearing, status.heading, true);
+      threat.hidden = status.threatBearing === undefined;
+      if (!threat.hidden) place(threat, status.threatBearing, status.heading, true);
       const distance = status.markerDistance;
       setText(byId('objective'), status.objective);
       setText(byId('distance'), distance === undefined ? '' : `${Math.round(distance / 5) * 5} m`);

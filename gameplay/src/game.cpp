@@ -19,6 +19,7 @@ constexpr float kMountReach = 2.9F;
 constexpr Vec3 kHorseCoat{0.215F, 0.105F, 0.055F};
 constexpr float kJudgeReach = 6.0F;
 constexpr float kAmbushRange = 66.0F;
+constexpr float kAimedLook = 0.6F; ///< Slower turning, for a steadier hand.
 constexpr float kSlowMotion = 0.28F;
 
 constexpr std::string_view kCole = "Silas Cole";
@@ -77,6 +78,8 @@ Game::Game(const RuntimeConfig& config, Logger& logger)
     if (config.figures) {
         figure_.emplace();
     }
+    fight_.SetShape({.seat = [this](const AnimalMotion& motion) { return Seat(motion); },
+                     .muzzle = [this](const HumanDraw& person) { return Muzzle(person); }});
 }
 
 void Game::OnStart() {
@@ -131,8 +134,9 @@ void Game::OnFrame(const InputState& input, double deltaSeconds) {
     }
     const float keys =
         (input.IsDown(Key::Left) ? 1.0F : 0.0F) - (input.IsDown(Key::Right) ? 1.0F : 0.0F);
-    follow_.Turn((keys * 1.9F * frameSeconds_) - (input.pointerDeltaX * kLookRadiansPerPixel),
-                 -input.pointerDeltaY * kLookRadiansPerPixel);
+    const float look = kLookRadiansPerPixel * (Aiming() ? kAimedLook : 1.0F);
+    follow_.Turn((keys * 1.9F * frameSeconds_) - (input.pointerDeltaX * look),
+                 -input.pointerDeltaY * look);
     follow_.Zoom(input.wheelDelta);
     // Kept until a fixed step uses them, because a frame may run none.
     jumpQueued_ = jumpQueued_ || input.WasPressed(Key::Space);
@@ -588,9 +592,7 @@ void Game::StepFight(float step) {
                    .velocity = fall_ ? Vec3{0.0F} : mover.Velocity(),
                    .mounted = mounted_ && !fall_,
                    .standing = !fall_ && rise_ >= 1.0F},
-        .muzzle = (limbs[static_cast<std::size_t>(HumanLimb::RightForearm)] *
-                   RevolverGrip(look_.height) * Pose{{0.0F, 0.055F, -0.28F}})
-                      .position};
+        .muzzle = trigger.fire ? Muzzle(drawn) : at};
     const auto loud = [this] { return fight_.Shots() + fight_.Loose().Blasts(); };
     const std::uint32_t before = loud();
     const Gunfight::Harm harm = fight_.Step(
@@ -866,8 +868,7 @@ HumanDraw Game::PlayerDraw(float alpha) const {
     if (mounted_) {
         const Motion horse = horse_->At(alpha);
         const AnimalMotion gait = HorseGait(alpha);
-        drawn.root = Pose{horse.position, YawRotation(horse.yaw)} *
-                     (RealisticHorse() != nullptr ? HorseBody::Seat(gait) : SaddleSeat(gait));
+        drawn.root = Pose{horse.position, YawRotation(horse.yaw)} * Seat(gait);
         drawn.motion.aimYaw =
             std::clamp(std::remainder(follow_.Yaw() - horse.yaw, 2.0F * kPi), -2.2F, 2.2F);
     } else {
@@ -888,8 +889,16 @@ HumanDraw Game::PlayerDraw(float alpha) const {
     return drawn;
 }
 
+bool Game::RealisticPeople() const {
+    return !figure_ && cast_ && meshes_.people.back().back();
+}
+
+Pose Game::Seat(const AnimalMotion& motion) const {
+    return RealisticHorse() != nullptr ? HorseBody::Seat(motion) : SaddleSeat(motion);
+}
+
 void Game::DrawPeople(RenderScene& scene) {
-    if (!figure_ && cast_ && meshes_.people.back().back()) {
+    if (RealisticPeople()) {
         DrawCast(*cast_, scene);
         return;
     }
@@ -1001,6 +1010,17 @@ void Game::DrawHorses(RenderScene& scene) {
             scene.bodies.push_back(std::move(batches[level]));
         }
     }
+}
+
+Vec3 Game::Muzzle(const HumanDraw& person) const {
+    if (!RealisticPeople() || person.limbs) {
+        return MuzzleOf(person);
+    }
+    std::vector<JointMatrix> unused;
+    Pose grip =
+        cast_->Animate(person.look.body, LevelAim(person.motion, person.root.rotation), unused);
+    grip.position *= person.look.height;
+    return (person.root * grip * Pose{kMuzzle}).position;
 }
 
 void Game::DrawCast(const Cast& cast, RenderScene& scene) {
@@ -1370,6 +1390,13 @@ std::string Game::StatusJson() const {
     json.Integer("hits", fight_.Hits());
     json.Integer("hurts", hurts_);
     json.Integer("outlaws", fight_.Outlaws().Standing());
+    if (const auto threat = fight_.Outlaws().Nearest(camera_.position);
+        threat && quest_.InFight()) {
+        const Vec3 to = *threat - camera_.position;
+        json.Number("threatBearing", Bearing({to.x, to.z}));
+        json.Number("threatPitch",
+                    static_cast<double>(std::atan2(to.y, std::hypot(to.x, to.z)) - camera_.pitch));
+    }
     if (marker) {
         const Vec2 offset{marker->x - at.x, marker->z - at.z};
         json.Number("markerBearing", Bearing(offset));

@@ -142,6 +142,10 @@ private:
     [[nodiscard]] bool Aiming() const;
     [[nodiscard]] AnimalMotion HorseGait(float alpha) const;
     [[nodiscard]] HumanDraw PlayerDraw(float alpha) const;
+    [[nodiscard]] bool RealisticPeople() const;
+    /// Where a rider sits, and where a shot leaves the barrel, on the bodies in use.
+    [[nodiscard]] Pose Seat(const AnimalMotion& motion) const;
+    [[nodiscard]] Vec3 Muzzle(const HumanDraw& person) const;
     [[nodiscard]] HorseDraw PlayerHorseDraw(float alpha) const;
     void UpdateAction();
     void Interact();

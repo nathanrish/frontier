@@ -60,4 +60,7 @@ private:
     std::vector<SkinVertex> skin_;
 };
 
+/// The end of the barrel for a person drawn as a jointed figure.
+[[nodiscard]] Vec3 MuzzleOf(const HumanDraw& person);
+
 } // namespace frontier

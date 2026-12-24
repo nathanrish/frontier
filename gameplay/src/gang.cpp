@@ -262,16 +262,23 @@ HorseLimbs Gang::HorseLimbsOf(const Outlaw& outlaw, float alpha, float seconds) 
                : limbs;
 }
 
-HumanLimbs Gang::LimbsOf(const Outlaw& outlaw, float alpha, float seconds) {
+HumanDraw Gang::DrawnOf(const Outlaw& outlaw, float alpha, float seconds) const {
+    const Motion at = (outlaw.mounted ? outlaw.horse : outlaw.walker)->At(alpha);
+    HumanDraw person{.root = {at.position, YawRotation(at.yaw)},
+                     .look = outlaw.look,
+                     .motion = MotionOf(outlaw, alpha, seconds)};
+    if (outlaw.mounted) {
+        person.root = person.root * shape_.seat(Gait(outlaw, alpha, seconds));
+    }
+    return person;
+}
+
+HumanLimbs Gang::LimbsOf(const Outlaw& outlaw, float alpha, float seconds) const {
     if (outlaw.body) {
         return outlaw.body->At(alpha);
     }
-    const Motion at = (outlaw.mounted ? outlaw.horse : outlaw.walker)->At(alpha);
-    Pose root{at.position, YawRotation(at.yaw)};
-    if (outlaw.mounted) {
-        root = root * SaddleSeat(Gait(outlaw, alpha, seconds));
-    }
-    const HumanLimbs limbs = PoseHuman(root, outlaw.look, MotionOf(outlaw, alpha, seconds));
+    const HumanDraw person = DrawnOf(outlaw, alpha, seconds);
+    const HumanLimbs limbs = PoseHuman(person.root, person.look, person.motion);
     return outlaw.riseFrom && outlaw.rise < 1.0F
                ? MixLimbs(*outlaw.riseFrom, limbs, Smoothstep(0.0F, 1.0F, outlaw.rise))
                : limbs;
@@ -363,16 +370,13 @@ Vec2 Gang::Steer(const Vec3& from, const Vec2& toGoal, const PhysicsWorld& physi
 }
 
 void Gang::FireAt(Outlaw& outlaw, const Target& target, const PhysicsWorld& physics) {
-    const Pose hand =
-        LimbsOf(outlaw, 1.0F, 0.0F)[static_cast<std::size_t>(HumanLimb::RightForearm)];
-    const Vec3 muzzle =
-        (hand * RevolverGrip(outlaw.look.height) * Pose{{0.0F, 0.055F, -0.28F}}).position;
+    const Vec3 muzzle = shape_.muzzle(DrawnOf(outlaw, 1.0F, 0.0F));
     const float distance = glm::distance(muzzle, target.chest);
     const float speed = glm::length(target.velocity);
     // Distance and movement both spoil the aim, so riding hard is a defence.
-    const float chance = std::clamp(0.60F - (distance * 0.0048F) - (speed * 0.024F) -
+    const float chance = std::clamp(0.46F - (distance * 0.0036F) - (speed * 0.022F) -
                                         (outlaw.mounted ? 0.10F : 0.0F),
-                                    0.05F, 0.55F);
+                                    0.05F, 0.42F);
     const bool good = random_.Unit() < chance;
     Vec3 goal = target.chest;
     if (!good) {
@@ -393,7 +397,7 @@ void Gang::FireAt(Outlaw& outlaw, const Target& target, const PhysicsWorld& phys
     }
     shots_.push_back(shot);
     outlaw.recoil = 1.0F;
-    quiet_ = random_.Range(0.28F, 0.60F);
+    quiet_ = random_.Range(0.45F, 0.95F);
 }
 
 void Gang::StepFighter(Outlaw& outlaw, const Target& target, PhysicsWorld& physics, float seconds) {
@@ -454,9 +458,9 @@ void Gang::StepRide(Outlaw& outlaw, const Target& target, PhysicsWorld& physics,
     } else if (outlaw.mood == Mood::Fighting && outlaw.role == Role::Rider) {
         // Round and round the target, closing in or backing off to keep the range.
         const Vec2 around{-toTarget.y * outlaw.turn, toTarget.x * outlaw.turn};
-        const float range = std::clamp((distance - 21.0F) / 12.0F, -1.0F, 1.0F);
+        const float range = std::clamp((distance - 25.0F) / 12.0F, -1.0F, 1.0F);
         goal = around + (toTarget * range * 1.4F);
-        pace = distance > 45.0F ? 0.95F : 0.62F;
+        pace = distance > 45.0F ? 0.95F : 0.48F;
     } else if (outlaw.mood == Mood::Running) {
         outlaw.running += seconds;
         if (outlaw.waypoint < escape_.size()) {
@@ -568,6 +572,10 @@ void Gang::Step(const Target& target, const Wreckage& wreckage, PhysicsWorld& ph
 
 std::optional<Gang::Hit> Gang::Trace(const Ray& ray, float slack) const {
     std::optional<Hit> nearest;
+    // The farther the target, the more a near miss counts. Hitting a rider with a mouse is hard.
+    const auto forgiving = [&](const Vec3& at) {
+        return slack + std::min(0.35F, 0.010F * glm::distance(at, ray.origin));
+    };
     const auto consider = [&](std::size_t outlaw, bool horse, const std::optional<LimbHit>& hit) {
         if (hit && (!nearest || hit->distance < nearest->where.distance)) {
             nearest = Hit{outlaw, horse, *hit};
@@ -578,7 +586,8 @@ std::optional<Gang::Hit> Gang::Trace(const Ray& ray, float slack) const {
         if (outlaw.mood == Mood::Captive || outlaw.mood == Mood::Leaving) {
             continue; // That is settled.
         }
-        consider(i, false, HitHuman(LimbsOf(outlaw, 1.0F, 0.0F), ray, slack));
+        consider(i, false,
+                 HitHuman(LimbsOf(outlaw, 1.0F, 0.0F), ray, forgiving(PositionOf(outlaw))));
         if (outlaw.horse) {
             consider(i, true, HitHorse(HorseLimbsOf(outlaw, 1.0F, 0.0F), ray, slack));
         }
@@ -697,6 +706,21 @@ std::size_t Gang::Standing() const {
         outlaws_, [](const Outlaw& outlaw) { return outlaw.mood < Mood::Down; }));
 }
 
+std::optional<Vec3> Gang::Nearest(const Vec3& from) const {
+    std::optional<Vec3> nearest;
+    for (const Outlaw& outlaw : outlaws_) {
+        if (outlaw.mood >= Mood::Down || outlaw.crouch > 0.6F) {
+            continue;
+        }
+        const Vec3 chest =
+            LimbsOf(outlaw, 1.0F, 0.0F)[static_cast<std::size_t>(HumanLimb::Chest)].position;
+        if (!nearest || glm::distance(chest, from) < glm::distance(*nearest, from)) {
+            nearest = chest;
+        }
+    }
+    return nearest;
+}
+
 std::optional<Gang::Mood> Gang::LeaderMood() const {
     const auto leader = std::ranges::find(outlaws_, Role::Leader, &Outlaw::role);
     return leader == outlaws_.end() ? std::nullopt : std::optional(leader->mood);
@@ -723,17 +747,12 @@ void Gang::Draw(std::vector<HumanDraw>& people, std::vector<HorseDraw>& horses, 
                 float seconds) const {
     for (const Outlaw& outlaw : outlaws_) {
         const bool mixing = outlaw.rise < 1.0F;
-        HumanDraw person{.look = outlaw.look, .motion = MotionOf(outlaw, alpha, seconds)};
-        const Motion at = (outlaw.mounted ? outlaw.horse : outlaw.walker)->At(alpha);
-        person.root = {at.position, YawRotation(at.yaw)};
+        HumanDraw person = DrawnOf(outlaw, alpha, seconds);
         if (outlaw.horse) {
             const Motion ridden = outlaw.horse->At(alpha);
             HorseDraw horse{.root = {ridden.position, YawRotation(ridden.yaw)},
                             .coat = outlaw.coat,
                             .motion = Gait(outlaw, alpha, seconds)};
-            if (outlaw.mounted) {
-                person.root = horse.root * SaddleSeat(horse.motion);
-            }
             if (outlaw.horseBody || (mixing && outlaw.horseRiseFrom)) {
                 horse.limbs = HorseLimbsOf(outlaw, alpha, seconds);
                 horse.root.position = (*horse.limbs)[0].position;

@@ -364,6 +364,8 @@ public:
             const float lift = std::asin(to.y) - scene.camera.pitch;
             input.pointerDeltaX = -turn / kLookRadiansPerPixel;
             input.pointerDeltaY = -lift / kLookRadiansPerPixel;
+            input.pointerDeltaX /= Flag("aiming") ? 0.6F : 1.0F;
+            input.pointerDeltaY /= Flag("aiming") ? 0.6F : 1.0F;
             input.clicked = std::abs(turn) + std::abs(lift) < 0.012F;
         }
         Frame();

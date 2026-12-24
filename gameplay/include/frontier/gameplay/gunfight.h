@@ -57,6 +57,7 @@ public:
     [[nodiscard]] Result<void> PrepareCaptive(PhysicsWorld& physics, const Vec3& near) {
         return gang_.SpawnCaptive(physics, near);
     }
+    void SetShape(BodyShape shape) { gang_.SetShape(std::move(shape)); }
     void Attack() { gang_.Attack(); }
     void Release(PhysicsWorld& physics, bool captive) { gang_.Release(physics, captive); }
     void Disperse(PhysicsWorld& physics) { gang_.Clear(physics); }
