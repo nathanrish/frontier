@@ -36,6 +36,10 @@ Oaks and pines in several shapes, in Chrome:
 
 ![Varied trees](evidence/visuals/varied-trees.jpg)
 
+The player makes their own character ([ADR-032](adr/032-a-character-of-ones-own.md)). These came from the "Surprise me" button:
+
+![Characters](evidence/visuals/characters.jpg)
+
 Oaks come in three shapes and pines in two. Faces do not move yet, deer are still made of rigid parts, and the cacti have no scans.
 
 ## Ranked plan

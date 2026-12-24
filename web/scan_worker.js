@@ -1,8 +1,10 @@
 // Downloads and decodes surface images away from the main thread, and makes their smaller copies.
+import { createPlayerImages } from './player_images.js';
+
 const COLOR_SIZE = 1024;
 const DETAIL_SIZE = 512;
 const CUTOUTS = new Set(['foliage', 'grass', 'trees', 'heads0', 'heads1', 'heads2']);
-const SEE_THROUGH = new Set([...CUTOUTS, 'person0', 'person1', 'person2', 'person3', 'person4', 'person5']);
+const SEE_THROUGH = new Set([...CUTOUTS, 'person1', 'person2', 'person3', 'person4', 'person5']);
 
 const files = new Map(); // Kept compressed, for when the graphics device has to be rebuilt.
 
@@ -15,8 +17,8 @@ async function fetchFile(path) {
   return files.get(path);
 }
 
-function canvasOf(size) {
-  const canvas = new OffscreenCanvas(size, size);
+function canvasOf(width, height = width) {
+  const canvas = new OffscreenCanvas(width, height);
   return canvas.getContext('2d', { willReadFrequently: true });
 }
 
@@ -33,14 +35,14 @@ function checkCanvas() {
   }
 }
 
-async function pixels(path, size) {
+async function pixels(path, width, height = width) {
   const bitmap = await createImageBitmap(await fetchFile(path),
     { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
-  if (bitmap.width !== size || bitmap.height !== size) throw new Error(`${path}: unexpected size`);
-  const context = canvasOf(size);
+  if (bitmap.width !== width || bitmap.height !== height) throw new Error(`${path}: unexpected size`);
+  const context = canvasOf(width, height);
   context.drawImage(bitmap, 0, 0);
   bitmap.close();
-  return context.getImageData(0, 0, size, size).data;
+  return context.getImageData(0, 0, width, height).data;
 }
 
 const toLinear = Float32Array.from({ length: 256 }, (_, i) => {
@@ -121,17 +123,29 @@ async function loadLayer(name) {
   };
 }
 
+const player = createPlayerImages(pixels, { toLinear, toSrgb });
+
+/** `part` is body or head, and `look` the colours and pieces from web/character.js. */
+async function mixPlayer(part, look) {
+  const mixed = await player[part](look);
+  return {
+    color: mipChain(mixed.color, COLOR_SIZE, { srgb: true, cutout: mixed.cutout }),
+    detail: mipChain(mixed.detail, DETAIL_SIZE),
+  };
+}
+
 globalThis.onmessage = async ({ data }) => {
+  const { id } = data;
   try {
-    if (data.models) {
-      checkCanvas();
-      const models = new Uint8Array(await (await fetchFile(`models/${data.models}.bin`)).arrayBuffer());
-      postMessage({ models }, [models.buffer]);
+    if (data.file) {
+      if (data.first) checkCanvas();
+      const bytes = new Uint8Array(await (await fetchFile(data.file)).arrayBuffer());
+      postMessage({ id, bytes }, [bytes.buffer]);
       return;
     }
-    const { color, detail } = await loadLayer(data.name);
-    postMessage({ color, detail }, [color.buffer, detail.buffer]);
+    const { color, detail } = data.part ? await mixPlayer(data.part, data.look) : await loadLayer(data.name);
+    postMessage({ id, color, detail }, [color.buffer, detail.buffer]);
   } catch (error) {
-    postMessage({ error: error.message });
+    postMessage({ id, error: error.message });
   }
 };

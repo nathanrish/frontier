@@ -125,8 +125,11 @@ const Vec3& Game::PlayerPosition() const {
 }
 
 void Game::OnFrame(const InputState& input, double deltaSeconds) {
-    input_ = input;
+    input_ = portrait_ ? InputState{} : input;
     frameSeconds_ = static_cast<float>(deltaSeconds);
+    if (portrait_) {
+        return;
+    }
     if (flying_) {
         UpdateFlyCamera(camera_, input, frameSeconds_,
                         field_->Height(camera_.position.x, camera_.position.z));
@@ -762,6 +765,59 @@ Result<void> Game::SetPeople(std::span<const std::byte> file) {
     return {};
 }
 
+Result<void> Game::SetPlayerBody(std::span<const std::byte> file) {
+    auto body = PlayerBody::Parse(file);
+    if (!body) {
+        return std::unexpected(body.error());
+    }
+    playerBody_ = std::move(*body);
+    return {};
+}
+
+Result<void> Game::DressPlayer(PlayerBody::Slot slot, std::span<const std::byte> file) {
+    if (!playerBody_ || slot >= PlayerBody::Slot::kCount) {
+        return std::unexpected(Error{.code = ErrorCode::InvalidArgument,
+                                     .subsystem = "game",
+                                     .message = "there is no body to dress, or no such slot",
+                                     .recoverability = Recoverability::Recoverable,
+                                     .resource = {},
+                                     .context = {}});
+    }
+    if (file.empty()) {
+        playerBody_->TakeOff(slot);
+        return {};
+    }
+    return playerBody_->Wear(slot, file);
+}
+
+void Game::ShapePlayer(const PlayerShape& shape) {
+    playerShape_ = shape;
+    if (cast_ && playerBody_ && playerBody_->Complete()) {
+        PlayerBody::Shaped shaped = playerBody_->Shape(shape);
+        cast_->SetRider(std::move(shaped.skeleton), std::move(shaped.model));
+        reshaped_ = true;
+    }
+}
+
+Result<void> Game::UploadRider(Renderer& renderer) {
+    reshaped_ = false;
+    if (!cast_) {
+        return {};
+    }
+    const Cast::Model& model = cast_->ModelOf(Body::Rider, 0);
+    if (model.mesh.indices.empty()) {
+        return {};
+    }
+    const auto mesh = renderer.CreateSkinnedMesh("player", model.mesh, model.skin);
+    if (!mesh) {
+        return std::unexpected(mesh.error());
+    }
+    MeshHandle& target = meshes_.people.front().front();
+    renderer.Destroy(target);
+    target = *mesh;
+    return {};
+}
+
 Result<void> Game::SetHorse(std::span<const std::byte> file) {
     auto horse = HorseBody::Parse(file);
     if (!horse) {
@@ -797,8 +853,11 @@ Result<void> Game::UseScans(Renderer& renderer) {
             meshes_.horse[level] = *mesh;
         }
     }
+    if (auto uploaded = UploadRider(renderer); !uploaded) {
+        return uploaded;
+    }
     if (cast_) {
-        for (std::size_t body = 0; body < kBodies; ++body) {
+        for (std::size_t body = 1; body < kBodies; ++body) {
             for (std::size_t level = 0; level < Cast::kLevels; ++level) {
                 const Cast::Model& model = cast_->ModelOf(static_cast<Body>(body), level);
                 const auto mesh = renderer.CreateSkinnedMesh("person", model.mesh, model.skin);
@@ -819,6 +878,12 @@ void Game::OnStream(Renderer& renderer, JobSystem& jobs, const QualitySettings& 
                           {{"reason", Describe(used.error())}});
         }
     }
+    if (reshaped_ && RealisticPeople()) {
+        if (auto uploaded = UploadRider(renderer); !uploaded) {
+            logger_.Write(LogLevel::Warn, "world", "the player's body was not uploaded",
+                          {{"reason", Describe(uploaded.error())}});
+        }
+    }
     const Vec3 focus = PlayerPosition();
     if (auto streamed = view_.Stream(focus, renderer, jobs, quality); !streamed) {
         logger_.Write(LogLevel::Warn, "world", "cell upload failed, will retry",
@@ -834,8 +899,15 @@ void Game::DrawActors(float alpha) {
     if (flying_ || !player_ || !horse_) {
         return;
     }
-    horses_.push_back(PlayerHorseDraw(alpha));
-    people_.push_back(PlayerDraw(alpha));
+    if (portrait_) {
+        const float facing = studio_.yaw + kPi + portrait_->turn;
+        people_.push_back({.root = {studio_.position, YawRotation(facing)},
+                           .look = look_,
+                           .motion = {.seconds = seconds}});
+    } else {
+        horses_.push_back(PlayerHorseDraw(alpha));
+        people_.push_back(PlayerDraw(alpha));
+    }
     fight_.Outlaws().Draw(people_, horses_, alpha, seconds);
     for (HorseDraw& horse : horses_) {
         if (!horse.limbs) {
@@ -902,7 +974,7 @@ HumanDraw Game::PlayerDraw(float alpha) const {
 }
 
 bool Game::RealisticPeople() const {
-    return !figure_ && cast_ && meshes_.people.back().back();
+    return !figure_ && cast_ && meshes_.people.front().front() && meshes_.people.back().back();
 }
 
 Pose Game::Seat(const AnimalMotion& motion) const {
@@ -1042,7 +1114,8 @@ void Game::DrawCast(const Cast& cast, RenderScene& scene) {
         const auto body = static_cast<std::size_t>(person.look.body);
         const float height = person.look.height;
         const Pose root = person.limbs ? Pose{person.limbs->front().position} : person.root;
-        const bool far = glm::distance(root.position, camera_.position) > kNear;
+        const bool far = person.look.body != Body::Rider &&
+                         glm::distance(root.position, camera_.position) > kNear;
         SkinnedBatch& batch = batches[body][far ? 1 : 0];
         Instance instance{.position = root.position, .scale = Vec3{height}};
         instance.SetRotation(root.rotation);
@@ -1316,6 +1389,9 @@ void Game::OnExtract(double alpha, RenderScene& scene) {
         const auto beat = static_cast<float>(std::fmod(seconds_, 100.0)) * 47.0F;
         camera_.yaw += shake * shake * 0.035F * std::sin(beat);
         camera_.pitch += shake * shake * 0.045F * std::sin((beat * 1.31F) + 1.0F);
+        if (portrait_) {
+            PlacePortraitCamera(*portrait_);
+        }
     }
     scene.camera = camera_;
     scene.environment =
@@ -1393,6 +1469,75 @@ void Game::OnExtract(double alpha, RenderScene& scene) {
         }
     }
     AddLights(lamps, scene);
+    if (portrait_ && lamps > 0.02F) { // At night they hold a lantern up, so to speak.
+        scene.lights.push_back(
+            {.position = camera_.position + Vec3{0.0F, 0.7F, 0.0F} - (camera_.Right() * 0.9F),
+             .reach = 9.0F,
+             .color = Vec3{0.95F, 0.72F, 0.50F} * lamps});
+    }
+}
+
+bool Game::MayPose() const {
+    return !flying_ && player_ && horse_ && placed_ && !quest_.InFight() && !fall_ && !dialog_ &&
+           rise_ >= 1.0F && !player_->Swimming() && !horse_->Swimming();
+}
+
+bool Game::ShowPortrait(const std::optional<Portrait>& portrait) {
+    if (!portrait) {
+        portrait_.reset();
+        return true;
+    }
+    if (!portrait_) {
+        if (!MayPose()) {
+            return false;
+        }
+        studio_ = FindStudio();
+    }
+    portrait_ = portrait;
+    return true;
+}
+
+Game::Studio Game::FindStudio() const {
+    Vec3 spot = PlayerPosition();
+    if (mounted_) { // Beside the horse, which steps out of the picture.
+        spot = field_->Ground(spot.x, spot.z);
+    }
+    const Vec3 chest = spot + Vec3{0.0F, 1.3F, 0.0F};
+    const Vec3 toSun = EvaluateEnvironment(hour_, weather_.Current(), seconds_, 0.0F).toSun;
+    const float sunny = std::atan2(toSun.x, toSun.z);
+    // Light from the side shows a face best. Take the best side with nothing in the way.
+    Studio best{.position = spot, .yaw = sunny + 0.7F};
+    float most = -1.0F;
+    for (const float side : {0.7F, -0.7F, 1.2F, -1.2F, 0.2F, 1.8F, -1.8F, 2.5F, -2.5F}) {
+        const float yaw = sunny + side;
+        const Vec3 back{std::sin(yaw), 0.0F, std::cos(yaw)}; // From the player to the camera.
+        const auto hit =
+            collision_->Physics().CastRay(chest, back, 5.5F, PhysicsWorld::RayTargets::Fixed);
+        const float room = hit ? hit->distance : 5.5F;
+        if (room > most + 0.5F) {
+            most = room;
+            best.yaw = yaw;
+        }
+    }
+    return best;
+}
+
+void Game::PlacePortraitCamera(const Portrait& portrait) {
+    const float head =
+        cast_ && RealisticPeople() ? cast_->Bones(Body::Rider).RestPosition(6).y + 0.07F : 1.62F;
+    const float close = Smoothstep(0.0F, 1.0F, portrait.close);
+    camera_.verticalFov = glm::radians(30.0F);
+    const float slope = std::tan(camera_.verticalFov * 0.5F);
+    // Half of what the view shows from top to bottom, and the height in its middle.
+    const float half = std::lerp((head + 0.62F) * 0.5F, 0.27F, close);
+    const float middle = std::lerp((head + 0.10F) * 0.5F, head - 0.02F, close);
+    const float distance = half / slope;
+    camera_.yaw = studio_.yaw;
+    camera_.pitch = std::lerp(-0.05F, 0.0F, close);
+    camera_.position = studio_.position + Vec3{0.0F, middle, 0.0F} -
+                       (camera_.Forward() * distance) - (camera_.Right() * (portrait.aside * half));
+    camera_.position.y = std::max(camera_.position.y,
+                                  field_->Height(camera_.position.x, camera_.position.z) + 0.25F);
 }
 
 void Game::PlaceCamera(Vec3 position, float yaw, float pitch) {
@@ -1545,6 +1690,7 @@ std::string Game::StatusJson() const {
     const Vec3 at = PlayerPosition();
     const Walker& mover = mounted_ ? *horse_ : *player_;
     json.Boolean("placed", placed_);
+    json.Boolean("mayPose", MayPose());
     json.Number("x", static_cast<double>(at.x));
     json.Number("y", static_cast<double>(at.y));
     json.Number("z", static_cast<double>(at.z));

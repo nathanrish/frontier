@@ -13,6 +13,7 @@ add_library(frontier_gameplay STATIC
     src/models.cpp
     src/person.cpp
     src/player.cpp
+    src/player_body.cpp
     src/posture.cpp
     src/prop_meshes.cpp
     src/quest.cpp

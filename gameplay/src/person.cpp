@@ -52,12 +52,12 @@ Result<Cast> Cast::Parse(std::span<const std::byte> file) {
     };
     Reader reader(file);
     std::vector<int> parents;
-    if (!ReadBones(reader, kBodies, parents) || parents.size() != Posture::kJoints) {
+    if (!ReadBones(reader, kBodies - 1, parents) || parents.size() != Posture::kJoints) {
         return bad();
     }
     const std::size_t joints = parents.size();
     Cast cast;
-    for (Member& member : cast.members_) {
+    for (Member& member : std::span(cast.members_).subspan(1)) {
         ReadRest(reader, parents, member.skeleton);
         for (Model& model : member.levels) {
             if (!ReadModel(reader, joints, model)) {

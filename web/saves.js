@@ -1,7 +1,8 @@
-// Keeps one saved game in IndexedDB. Every failure is harmless: the game simply starts fresh.
+// Keeps one saved game, and the player's character, in IndexedDB. Every failure is harmless: the game simply starts fresh.
 const DATABASE = 'frontier';
 const STORE = 'saves';
 const SLOT = 'current';
+const CHARACTER = 'character'; // Apart from the game, so that it survives starting over.
 
 function request(work) {
   return new Promise((resolve, reject) => {
@@ -22,9 +23,12 @@ async function withStore(mode, action) {
 }
 
 /** The saved text, or null. */
-export async function loadSave() {
+export const loadSave = () => read(SLOT);
+export const loadCharacter = () => read(CHARACTER);
+
+async function read(slot) {
   try {
-    const text = await withStore('readonly', (store) => store.get(SLOT));
+    const text = await withStore('readonly', (store) => store.get(slot));
     return typeof text === 'string' && text.length > 0 ? text : null;
   } catch (error) {
     console.warn('Saved game could not be read:', error);
@@ -33,9 +37,12 @@ export async function loadSave() {
 }
 
 /** Returns false when the browser would not store it, for example in private browsing. */
-export async function storeSave(text) {
+export const storeSave = (text) => write(SLOT, text);
+export const storeCharacter = (text) => write(CHARACTER, text);
+
+async function write(slot, text) {
   try {
-    await withStore('readwrite', (store) => store.put(text, SLOT));
+    await withStore('readwrite', (store) => store.put(text, slot));
     return true;
   } catch (error) {
     console.warn('Game could not be saved:', error);

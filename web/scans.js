@@ -11,47 +11,74 @@ function chainBytes(size) {
   return bytes;
 }
 
-export function createScans(module, layers) {
+/** `player` tells what the player's own body looks like: see createWardrobe in wardrobe.js. */
+export function createScans(module, layers, player) {
   let state = 'loading';
   // Threads can grow the heap, so take a fresh view for every copy.
   const copy = (pointer, bytes) => new Uint8Array(module.wasmMemory.buffer).set(bytes, pointer);
   const pause = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
 
   const worker = new Worker(new URL('./scan_worker.js', import.meta.url), { type: 'module' });
+  const waiting = new Map();
+  let requests = 0;
+  worker.onmessage = ({ data }) => {
+    const { resolve, reject } = waiting.get(data.id);
+    waiting.delete(data.id);
+    if (data.error) reject(new Error(data.error)); else resolve(data);
+  };
+  worker.onerror = (event) => {
+    for (const { reject } of waiting.values()) reject(new Error(event.message || 'the image worker did not start'));
+    waiting.clear();
+  };
   const ask = (request) => new Promise((resolve, reject) => {
-    worker.onmessage = ({ data }) => (data.error ? reject(new Error(data.error)) : resolve(data));
-    worker.onerror = (event) => reject(new Error(event.message || 'the image worker did not start'));
-    worker.postMessage(request);
+    const id = ++requests;
+    waiting.set(id, { resolve, reject });
+    worker.postMessage({ ...request, id });
   });
 
-  async function loadModels(name, accept) {
-    const { models } = await ask({ models: name });
-    const pointer = module._malloc(models.length);
-    copy(pointer, models);
-    const accepted = accept(pointer, models.length);
+  /** Hands bytes to a function of the engine that takes a pointer and a size. */
+  function give(bytes, accept) {
+    const pointer = module._malloc(bytes.length);
+    copy(pointer, bytes);
+    const accepted = accept(pointer, bytes.length);
     module._free(pointer);
-    if (!accepted) throw new Error(`the ${name} model file was not accepted`);
+    return accepted;
+  }
+
+  async function load(file, accept, first = false) {
+    const { bytes } = await ask({ file, first });
+    if (!give(bytes, accept)) throw new Error(`${file} was not accepted`);
+  }
+
+  function setLayer(layer, { color, detail }) {
+    const both = new Uint8Array(COLOR_BYTES + DETAIL_BYTES);
+    both.set(color);
+    both.set(detail, COLOR_BYTES);
+    return give(both, (pointer) => module._frontier_set_scan(layer, pointer, pointer + COLOR_BYTES));
   }
 
   async function loadImages() {
-    const pointer = module._malloc(COLOR_BYTES + DETAIL_BYTES);
-    try {
-      for (let layer = 0; layer < layers.length; ++layer) {
-        const { color, detail } = await ask({ name: layers[layer] });
-        copy(pointer, color);
-        copy(pointer + COLOR_BYTES, detail);
-        // The graphics device can be lost at any time. Then the caller starts over.
-        if (!module._frontier_set_scan(layer, pointer, pointer + COLOR_BYTES)) return;
-      }
-    } finally {
-      module._free(pointer);
+    for (let layer = 0; layer < layers.length; ++layer) {
+      const part = PLAYER_PARTS[layers[layer]];
+      const images = await ask(part ? { part, look: player.look(part) } : { name: layers[layer] });
+      // The graphics device can be lost at any time. Then the caller starts over.
+      if (!setLayer(layer, images)) return;
     }
   }
 
+  const engine = {
+    ask,
+    give,
+    load,
+    ready: () => state === 'ready',
+    setPart: (part, images) => setLayer(layers.findIndex((name) => PLAYER_PARTS[name] === part), images),
+  };
+
   async function run() {
-    await loadModels('scanned', module._frontier_set_models);
-    await loadModels('people', module._frontier_set_people);
-    await loadModels('horse', module._frontier_set_horse);
+    await load('models/scanned.bin', module._frontier_set_models, true);
+    await load('models/people.bin', module._frontier_set_people);
+    await player.start(engine);
+    await load('models/horse.bin', module._frontier_set_horse);
     let failures = 0;
     for (;;) {
       if (module._frontier_wants_scans()) {
@@ -61,6 +88,7 @@ export function createScans(module, layers) {
         if (failures === 3) throw new Error('the images could not be uploaded');
       } else if (module._frontier_has_scans()) {
         state = 'ready';
+        await player.refresh(); // Something may have been chosen while the images were loading.
       }
       await pause(state === 'ready' ? 1000 : 50);
     }
@@ -73,8 +101,10 @@ export function createScans(module, layers) {
   return { state: () => state };
 }
 
+const PLAYER_PARTS = { 'player-body': 'body', 'player-head': 'head' };
+
 /** In the order of the image layers in renderer.h. */
 export const SCAN_LAYERS = ['wood', 'roof', 'dirt', 'sand', 'grassland', 'woodland', 'rock', 'bark',
   'crate', 'barrel', 'boulder', 'foliage', 'grass',
-  'person0', 'person1', 'person2', 'person3', 'person4', 'person5', 'heads0', 'heads1', 'heads2',
-  'trees'];
+  'player-body', 'person1', 'person2', 'person3', 'person4', 'person5', 'heads0', 'heads1', 'heads2',
+  'trees', 'player-head'];

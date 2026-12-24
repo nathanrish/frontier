@@ -11,6 +11,7 @@ add_executable(frontier_tests
     jobs_test.cpp
     person_test.cpp
     physics_test.cpp
+    player_body_test.cpp
     skeleton_test.cpp
     world_test.cpp)
 target_link_libraries(frontier_tests PRIVATE frontier_gameplay frontier_native GTest::gtest_main)

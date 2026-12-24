@@ -1,12 +1,12 @@
 #include "frontier/gameplay/person.h"
 
+#include "shipped.h"
+
 #include <gtest/gtest.h>
 
 #include <algorithm>
 #include <cmath>
 #include <cstring>
-#include <fstream>
-#include <iterator>
 #include <vector>
 
 namespace frontier {
@@ -14,16 +14,17 @@ namespace {
 
 /// The people that ship with the game.
 std::vector<std::byte> ShippedFile() {
-    std::ifstream file(FRONTIER_ASSETS "/models/people.bin", std::ios::binary);
-    const std::vector<char> text{std::istreambuf_iterator<char>(file), {}};
-    std::vector<std::byte> bytes(text.size());
-    std::ranges::transform(text, bytes.begin(), [](char c) { return static_cast<std::byte>(c); });
-    return bytes;
+    return ShippedBytes("models/people.bin");
 }
 
 const Cast& Shipped() {
-    static const Result<Cast> cast = Cast::Parse(ShippedFile());
-    EXPECT_TRUE(cast.has_value());
+    static const Result<Cast> cast = [] {
+        Result<Cast> people = Cast::Parse(ShippedFile());
+        EXPECT_TRUE(people.has_value());
+        PlayerBody::Shaped rider = ShippedPlayer().Shape({});
+        people->SetRider(std::move(rider.skeleton), std::move(rider.model));
+        return people;
+    }();
     return cast.value();
 }
 
@@ -42,7 +43,7 @@ struct Extent {
 Extent Pose(Body body, const HumanMotion& motion) {
     std::vector<JointMatrix> joints;
     Shipped().Animate(body, motion, joints);
-    const Cast::Model& model = Shipped().ModelOf(body, 1);
+    const Cast::Model& model = Shipped().ModelOf(body, body == Body::Rider ? 0 : 1);
     Extent extent;
     for (std::size_t i = 0; i < model.skin.size(); ++i) {
         const SkinVertex& skin = model.skin[i];
@@ -58,8 +59,8 @@ Extent Pose(Body body, const HumanMotion& motion) {
     return extent;
 }
 
-TEST(Cast, ShipsSixPeopleInTwoLevelsOfDetail) {
-    for (std::size_t i = 0; i < kBodies; ++i) {
+TEST(Cast, ShipsFivePeopleInTwoLevelsOfDetail) {
+    for (std::size_t i = 1; i < kBodies; ++i) {
         const auto body = static_cast<Body>(i);
         const Cast::Model& full = Shipped().ModelOf(body, 0);
         const Cast::Model& light = Shipped().ModelOf(body, 1);
@@ -134,7 +135,7 @@ TEST(Cast, RejectsDamagedFiles) {
     const std::size_t mesh = 12 + (joints * 4) + (joints * 12);
     EXPECT_FALSE(accepts(with(0, 1)));
     EXPECT_FALSE(accepts(with(4, 0xFFFFFFFFU)));
-    EXPECT_FALSE(accepts(with(8, 7)));
+    EXPECT_FALSE(accepts(with(8, 6)));
     EXPECT_FALSE(accepts(with(16, 5)));                  // A parent that comes later.
     EXPECT_FALSE(accepts(with(mesh, 0xFFFFFFFFU)));      // Far more corners than there are.
     EXPECT_FALSE(accepts(with(mesh + 4, 4)));            // Not whole triangles.

@@ -32,6 +32,7 @@
   <p>Dry Creek has been without letters for three weeks. Somebody ought to ride out.</p>
   <button id="start" type="button">Start</button>
   <button id="fresh" type="button" hidden>Start over</button>
+  <button id="change" type="button">Your character</button>
   <dl>
     <div><dt><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></dt><dd>Move</dd></div>
     <div><dt>Mouse or <kbd>←</kbd><kbd>→</kbd></dt><dd>Look around</dd></div>
@@ -43,12 +44,25 @@
     <div><dt><kbd>G</kbd></dt><dd>Throw dynamite</dd></div>
     <div><dt><kbd>E</kbd></dt><dd>Talk, pick up, mount</dd></div>
     <div><dt><kbd>H</kbd></dt><dd>Whistle for your horse</dd></div>
+    <div><dt><kbd>C</kbd></dt><dd>Change your character</dd></div>
     <div><dt><kbd>T</kbd></dt><dd>Change the weather</dd></div>
     <div><dt><kbd>M</kbd></dt><dd>Sound on or off</dd></div>
     <div><dt><kbd>Esc</kbd></dt><dd>Free the mouse</dd></div>
   </dl>
   <small>Your progress is saved in this browser.</small>
 </main>
+<section id="creator" aria-labelledby="creator-title" hidden>
+  <header>
+    <h2 id="creator-title" tabindex="-1">Your character</h2>
+    <button id="surprise" type="button">Surprise me</button>
+  </header>
+  <form id="choices"></form>
+  <footer>
+    <button id="keep" type="button">Ride out</button>
+    <button id="undo" type="button">Undo changes</button>
+  </footer>
+</section>
+<div id="turntable" hidden><label>Turn <input id="turn" type="range" min="-180" max="180" value="0"></label><button id="closer" type="button" aria-pressed="false">Face</button></div>
 <script type="module" src="bootstrap.js"></script>
 </body>
 </html>
