@@ -27,8 +27,7 @@ inline PlayerBody ShippedPlayer(int outfit = 0) {
     EXPECT_TRUE(body.has_value());
     const std::string clothes = "player/outfit" + std::to_string(outfit) + ".bin";
     EXPECT_TRUE(body->Wear(PlayerBody::Slot::Outfit, ShippedBytes(clothes)).has_value());
-    EXPECT_TRUE(
-        body->Wear(PlayerBody::Slot::Face, ShippedBytes("player/face.bin")).has_value());
+    EXPECT_TRUE(body->Wear(PlayerBody::Slot::Face, ShippedBytes("player/face.bin")).has_value());
     return std::move(*body);
 }
 

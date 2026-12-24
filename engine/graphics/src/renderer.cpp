@@ -966,7 +966,7 @@ Result<RenderStats> Renderer::Render(const RenderScene& scene) {
                         1.0F / static_cast<float>(std::max(atlasSize_, 1U))},
         .wind = {env.wind.x, env.wind.y, quality_.detailDistance, quality_.grassDistance},
         .discColor = Vec4(env.discColor, scene.farTerrainRadius),
-        .surfaces = {scansReady_ ? 1.0F : 0.0F, 0.0F, 0.0F, 0.0F}};
+        .surfaces = {scansReady_ ? 1.0F : 0.0F, env.snowLine, 0.0F, 0.0F}};
     std::vector<PointLight> lights = scene.lights;
     std::ranges::sort(lights, {}, [&](const PointLight& light) {
         return glm::distance(light.position, scene.camera.position) - light.reach;
@@ -988,10 +988,14 @@ Result<RenderStats> Renderer::Render(const RenderScene& scene) {
         }
         cascades[i] = {matrices[i], *slice};
     }
+    // Where the horizon is on the screen, from the top.
+    const float horizon =
+        0.5F + (0.5F * std::tan(scene.camera.pitch) / std::tan(scene.camera.verticalFov * 0.5F));
     const PostUniforms postUniforms{{1.0F / static_cast<float>(sceneExtent_.width),
                                      1.0F / static_cast<float>(sceneExtent_.height), env.exposure,
                                      env.saturation},
-                                    {quality_.lightEffects ? kBloomShare : 0.0F, 0.0F, 0.0F, 0.0F}};
+                                    {quality_.lightEffects ? kBloomShare : 0.0F, env.shimmer,
+                                     horizon, std::fmod(env.timeSeconds, 600.0F)}};
     const auto post = device_.PushUniforms(Bytes(postUniforms));
     if (!post) {
         return std::unexpected(post.error());

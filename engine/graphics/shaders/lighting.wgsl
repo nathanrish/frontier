@@ -80,10 +80,26 @@ fn sky_mirror(direction: vec3f) -> vec3f {
     return mix(frame.ambient_ground.rgb, sky, smoothstep(-0.25, 0.15, direction.y));
 }
 
-fn shade(s: Surface, position: vec3f) -> vec3f {
+// How much snow lies on a surface. Mirrors SnowCover in climate.cpp.
+fn snow_on(s: Surface, position: vec3f) -> f32 {
+    let line = frame.surfaces.y;
+    if (position.y < max(line - 8.0, 0.05) || s.flesh > 0.0) {
+        return 0.0;
+    }
+    let drifts = value_noise(position.xz * 0.13);
+    let cover = smoothstep(line, line + 22.0, position.y + (drifts - 0.5) * 14.0);
+    let ragged = value_noise(position.xz * 1.9 + position.y);
+    return cover * smoothstep(0.38, 0.72, s.normal.y + (ragged - 0.5) * 0.3);
+}
+
+fn shade(bare: Surface, position: vec3f) -> vec3f {
+    var s = bare;
+    let snow = snow_on(s, position);
+    s.albedo = mix(s.albedo, vec3f(0.74, 0.78, 0.84) * (0.86 + 0.14 * value_noise(position.xz * vec2f(0.55, 1.7))), snow);
+    s.roughness = mix(s.roughness, 0.80, snow);
     let sun = frame.sun_direction.xyz;
     let view = normalize(frame.camera_time.xyz - position);
-    let wet = frame.sky_zenith.w;
+    let wet = frame.sky_zenith.w * (1.0 - snow);
     let soaked = wet * max(s.normal.y, 0.0);
     let roughness = mix(s.roughness, 0.28, soaked * 0.8);
     let base = s.albedo * (1.0 - 0.4 * wet);

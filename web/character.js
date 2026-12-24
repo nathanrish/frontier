@@ -30,14 +30,14 @@ export const BUILDS = [
   { name: 'Slim', muscle: -0.35, weight: -0.7 },
   { name: 'Average', muscle: 0, weight: 0 },
   { name: 'Athletic', muscle: 0.7, weight: -0.1 },
-  { name: 'Curvy', muscle: -0.1, weight: 0.45 },
+  { name: 'Curvy', muscle: -0.1, weight: 0.4 },
   { name: 'Broad', muscle: 0.75, weight: 0.5 },
   { name: 'Heavy', muscle: 0, weight: 0.9 },
 ];
-export const TONES = ['#ecc9b4', '#dfb294', '#d09c79', '#be8861', '#a9734e', '#925f3f', '#7a4c32', '#633c29', '#4d2f22', '#3a251d'];
+export const TONES = ['#dfbba6', '#d6a98c', '#d09c79', '#be8861', '#a9734e', '#925f3f', '#7a4c32', '#633c29', '#4d2f22', '#3a251d'];
 export const HAIR_COLORS = [
   { name: 'Black', color: '#1d1815' }, { name: 'Dark brown', color: '#34231a' }, { name: 'Brown', color: '#58391f' },
-  { name: 'Auburn', color: '#6e2f18' }, { name: 'Blond', color: '#a97f47' }, { name: 'Copper', color: '#a0522a' },
+  { name: 'Auburn', color: '#6e2f18' }, { name: 'Blond', color: '#a97f47' }, { name: 'Copper', color: '#8c4b2b' },
   { name: 'Grey', color: '#87827c' }, { name: 'White', color: '#cfc9c0' },
 ];
 /** `piece` is the number of the file, or null for none. */
@@ -76,7 +76,7 @@ export const AGES = { low: 20, high: 80 };
 
 /** The rider the game has always had. */
 export const DEFAULT = Object.freeze({
-  ethnicity: 8, mix: [0, 0, 1], tone: 2, gender: 2, age: 38, muscle: 0.35, weight: -0.1, height: 0.1,
+  ethnicity: 8, mix: [0, 0, 1], tone: 2, gender: 2, age: 38, muscle: 0.35, weight: -0.1, height: 0.25,
   face: [0, 0, 0, 0, 0, 0, 0], hair: 2, hairColor: 1, beard: 1, brow: 0, eyes: 3,
   outfit: 0, top: 0, bottom: 9, vest: 9, shoes: 9, hat: 1, hatColor: 9, neck: 1, neckColor: 2,
 });
@@ -171,7 +171,7 @@ export function lookOf(character) {
     skin: photo * 6 + age * 2 + sex,
     tone: rgb(TONES[character.tone]),
     brow: character.brow, eyes: character.eyes, hairColor: rgb(HAIR_COLORS[character.hairColor].color),
-    hair: hair.piece, cropped: hair.cropped ?? 0, beard: beard.piece, stubble: beard.stubble,
+    hair: hair.piece, cropped: hair.cropped ?? (hair.piece === null ? 0 : 0.7), beard: beard.piece, stubble: beard.stubble,
     outfit: character.outfit, top: dye(character.top), bottom: dye(character.bottom), vest: dye(character.vest),
     shoes: dye(character.shoes), hat: HATS[character.hat].piece, hatColor: dye(character.hatColor),
     neck: character.neck === 1, neckColor: dye(character.neckColor),

@@ -11,6 +11,7 @@ namespace frontier {
 
 /// Everything needed to carry on later. The world itself is generated, so it is not saved.
 struct SaveData {
+    std::uint32_t day{0};
     double hour{8.5};
     std::uint32_t weather{0};
     std::uint32_t stage{0};

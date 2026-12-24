@@ -1,9 +1,9 @@
 // Makes a character through the page, and checks that the game keeps it.
 import { expect, test } from '@playwright/test';
-import { open, placePlayer, software, status, telemetry } from './helpers.mjs';
+import { open, software, status, telemetry } from './helpers.mjs';
 
 const PLAY = 'hour=10&weather=clear';
-const character = (page) => page.evaluate(() => globalThis.frontier.character());
+const character = (page) => page.evaluate(() => globalThis.frontier?.character());
 const tap = (page, key) => page.keyboard.press(key, { delay: software ? 400 : 50 });
 const pick = (page, group, name) =>
   page.locator('#choices fieldset', { hasText: group }).getByRole('radio', { name, exact: true }).check({ force: true });
@@ -45,11 +45,9 @@ test('makes a character, plays with it, and keeps it', async ({ page }) => {
   await expect(page.locator('#creator')).toBeHidden();
   await expect(page.locator('#title')).toBeVisible();
   await page.locator('#start').click();
-  await placePlayer(page, -60, 3);
-  await expect.poll(async () => {
-    if (!(await status(page)).mounted) await tap(page, 'KeyE');
-    return (await status(page)).mounted;
-  }).toBe(true);
+  await page.keyboard.down('KeyW');
+  await expect.poll(async () => (await status(page)).speed).toBeGreaterThan(1);
+  await page.keyboard.up('KeyW');
 
   // It stays through a reload, and when the story starts over.
   await page.evaluate(() => globalThis.frontier.saveNow());
@@ -58,7 +56,7 @@ test('makes a character, plays with it, and keeps it', async ({ page }) => {
   expect(await character(page)).toEqual(made);
   await page.locator('#fresh').click();
   await expect(page.locator('#start')).toHaveText('Start');
-  expect(await character(page)).toEqual(made);
+  await expect.poll(() => character(page)).toEqual(made);
   expect((await telemetry(page)).gpuErrors).toBe(0);
   expect(problems).toEqual([]);
 });

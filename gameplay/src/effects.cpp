@@ -11,6 +11,7 @@ constexpr std::size_t kMaxParticles = 520;
 constexpr Vec3 kSmoke{0.300F, 0.285F, 0.265F};
 constexpr Vec3 kSoot{0.060F, 0.055F, 0.050F};
 constexpr Vec3 kFire{1.0F, 0.50F, 0.14F};
+constexpr float kBoltSeconds = 0.38F;
 
 Quat Along(const Vec3& direction) {
     const float length = glm::length(direction);
@@ -40,6 +41,7 @@ Vec3 Effects::Scatter(float amount) {
 void Effects::Clear() {
     particles_.clear();
     flashes_.clear();
+    bolts_.clear();
     shake_ = 0.0F;
 }
 
@@ -57,6 +59,10 @@ void Effects::Step(float seconds) {
         flash.age += seconds;
     }
     std::erase_if(particles_, [](const Particle& p) { return p.age >= p.life; });
+    for (Bolt& bolt : bolts_) {
+        bolt.age += seconds;
+    }
+    std::erase_if(bolts_, [](const Bolt& bolt) { return bolt.age >= kBoltSeconds; });
     std::erase_if(flashes_, [](const Flash& flash) { return flash.age >= flash.life; });
 }
 
@@ -175,6 +181,58 @@ void Effects::Fuse(const Vec3& at) {
          .weight = 6.0F});
 }
 
+void Effects::Lightning(const Vec3& at) {
+    // Down from the clouds in crooked steps, with a few arms that end in the air.
+    constexpr float kTop = 190.0F;
+    constexpr int kSteps = 46;
+    Vec3 from = at + Vec3{random_.Range(-30.0F, 30.0F), kTop, random_.Range(-30.0F, 30.0F)};
+    for (int i = 1; i <= kSteps; ++i) {
+        const float left = 1.0F - (static_cast<float>(i) / static_cast<float>(kSteps));
+        const Vec3 straight = glm::mix(at, from, left / (left + (1.0F / kSteps)));
+        const float bend = i == kSteps ? 0.0F : 2.4F;
+        const Vec3 to =
+            straight + Vec3{random_.Range(-bend, bend), 0.0F, random_.Range(-bend, bend)};
+        bolts_.push_back({from, to, 0.24F});
+        if (random_.Unit() < 0.14F && i < kSteps - 8) {
+            Vec3 arm = to;
+            for (int j = 0; j < 7; ++j) {
+                const Vec3 end = arm + Vec3{random_.Range(-4.0F, 4.0F), random_.Range(-5.0F, -1.5F),
+                                            random_.Range(-4.0F, 4.0F)};
+                bolts_.push_back({arm, end, 0.10F});
+                arm = end;
+            }
+        }
+        from = to;
+    }
+    flashes_.push_back({at + Vec3{0.0F, 4.0F, 0.0F}, Vec3{5.0F, 6.0F, 9.0F}, 75.0F, 0.35F});
+    for (int i = 0; i < 26; ++i) {
+        const Vec3 out = glm::normalize(Scatter(1.0F) + Vec3{0.0F, 0.7F, 0.001F});
+        Add({.streak = true,
+             .position = at,
+             .velocity = out * random_.Range(7.0F, 20.0F),
+             .tint = {0.85F, 0.92F, 1.0F},
+             .fade = kFire,
+             .size = random_.Range(0.5F, 1.1F),
+             .life = random_.Range(0.3F, 0.8F),
+             .weight = 14.0F,
+             .drag = 0.8F});
+    }
+    Dust(at, {0.0F, 1.0F, 0.0F}, {0.30F, 0.26F, 0.22F}, 22, 8.0F);
+}
+
+void Effects::Breath(const Vec3& at, const Vec3& velocity) {
+    Add({.position = at,
+         .velocity = velocity,
+         .tint = Vec3{0.44F, 0.46F, 0.49F},
+         .fade = Vec3{0.44F, 0.46F, 0.49F},
+         .size = 0.10F,
+         .growth = 0.35F,
+         .life = 1.1F,
+         .weight = -0.2F,
+         .drag = 2.0F,
+         .opacity = 0.34F});
+}
+
 void Effects::Draw(DrawList& list, std::vector<Puff>& puffs, std::vector<PointLight>& lights,
                    float alpha) const {
     const float back = (1.0F - alpha) * step_;
@@ -194,6 +252,12 @@ void Effects::Draw(DrawList& list, std::vector<Puff>& puffs, std::vector<PointLi
                              .traits = {p.seed, 0.0F, 0.0F, 0.0F},
                              .tint = PackColor(tint, opacity)});
         }
+    }
+    for (const Bolt& bolt : bolts_) {
+        const Vec3 along = bolt.to - bolt.from;
+        const float width = bolt.width * (1.0F - (bolt.age / kBoltSeconds));
+        list.Add(ModelPart::Bolt, {(bolt.from + bolt.to) * 0.5F, Along(along)},
+                 {0.86F, 0.92F, 1.0F}, {width, width, glm::length(along)}, true);
     }
     for (const Flash& flash : flashes_) {
         const float left = 1.0F - (flash.age / flash.life);

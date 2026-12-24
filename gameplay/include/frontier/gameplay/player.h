@@ -16,6 +16,8 @@ struct MoveIntent {
     bool run{false};
     bool jump{false};
     std::optional<float> facing{}; ///< Turns this way instead of where it is going.
+    float pace{1.0F};              ///< Share of the usual speed: snow and exhaustion slow people.
+    Vec2 wind{0.0F}; ///< Metres a second that a gale carries someone along. Those who stand brace.
 };
 
 /// Someone or something upright to walk around.

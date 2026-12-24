@@ -75,17 +75,29 @@ TEST(PlayerBody, FollowsEachChoice) {
     tall.height = 1.0F;
     PlayerShape small;
     small.height = -1.0F;
-    EXPECT_GT(box(tall).high.y, box(small).high.y + 0.25F);
+    EXPECT_GT(box(tall).high.y, box(small).high.y + 0.2F);
 
     PlayerShape heavy;
     heavy.weight = 1.0F;
     PlayerShape slim;
     slim.weight = -1.0F;
-    EXPECT_GT(box(heavy).high.z - box(heavy).low.z, box(slim).high.z - box(slim).low.z + 0.05F);
+    const auto waist = [&](const PlayerShape& shape) {
+        float front = 0.0F;
+        float back = 0.0F;
+        for (const Vertex& vertex : body.Shape(shape).model.mesh.vertices) {
+            const Vec3& at = vertex.position;
+            if (at.y > 1.0F && at.y < 1.15F && std::abs(at.x) < 0.1F) {
+                front = std::min(front, at.z);
+                back = std::max(back, at.z);
+            }
+        }
+        return back - front;
+    };
+    EXPECT_GT(waist(heavy), waist(slim) + 0.05F);
 
     // The skeleton grows with the body, or clothes would tear at the joints.
     EXPECT_GT(body.Shape(tall).skeleton.RestPosition(6).y,
-              body.Shape(small).skeleton.RestPosition(6).y + 0.2F);
+              body.Shape(small).skeleton.RestPosition(6).y + 0.15F);
 }
 
 TEST(PlayerBody, ChangesTheFaceWithEverySlider) {
@@ -160,7 +172,7 @@ TEST(PlayerBody, RejectsDamagedFiles) {
         return bytes;
     };
     for (const std::size_t word : {0U, 4U, 8U, 12U, 16U, 20U}) {
-        EXPECT_FALSE(PlayerBody::Parse(with(shape, word, 0xFFFFFFFFU)).has_value()) << word;
+        EXPECT_FALSE(PlayerBody::Parse(with(shape, word, 0xFFFFFFFEU)).has_value()) << word;
         EXPECT_FALSE(body.Wear(Slot::Hair, with(hair, word, 0xFFFFFFFFU)).has_value()) << word;
     }
     EXPECT_TRUE(body.Complete()); // What was worn stays on.

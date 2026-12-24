@@ -63,7 +63,24 @@ export function createInterface() {
     setTimeout(() => element.classList.remove(name), milliseconds);
   }
 
+  let changes = null;
+  /** Temperature and sky, and the edges of the view closing in with heat or cold. */
+  function showWeather(status) {
+    setText(byId('degrees'), `${Math.round(status.temperature)}°C`);
+    setText(byId('sky'), status.weatherTitle);
+    byId('strain').classList.toggle('cold', status.freezing);
+    byId('strain').style.opacity = status.strain;
+    if (changes !== null && status.weatherChanges > changes) toast(status.weatherTitle);
+    changes = status.weatherChanges;
+  }
+
   let toastTimer = 0;
+  function toast(text) {
+    setText(byId('toast'), text);
+    byId('toast').classList.add('shown');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => byId('toast').classList.remove('shown'), 2600);
+  }
   return {
     show(status) {
       byId('play').hidden = false;
@@ -80,15 +97,11 @@ export function createInterface() {
       setText(byId('choice-text'), status.choice);
       byId('choice').hidden = status.choice === '';
       showFight(status);
+      showWeather(status);
       setText(byId('speaker'), status.speaker);
       setText(byId('line'), status.line);
       byId('speech').hidden = status.line === '';
     },
-    toast(text) {
-      setText(byId('toast'), text);
-      byId('toast').classList.add('shown');
-      clearTimeout(toastTimer);
-      toastTimer = setTimeout(() => byId('toast').classList.remove('shown'), 2600);
-    },
+    toast,
   };
 }

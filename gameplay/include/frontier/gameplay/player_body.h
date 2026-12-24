@@ -21,7 +21,7 @@ struct PlayerShape {
     std::array<float, 3> ancestry{0.0F, 0.0F, 1.0F};
     float muscle{0.35F}; ///< -1 to 1, as are the next two.
     float weight{-0.1F};
-    float height{0.1F};
+    float height{0.25F};
     /// Jaw, chin, cheeks, nose width, nose length, lips and brow, each -1 to 1.
     std::array<float, kFeatures> face{};
 

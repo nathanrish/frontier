@@ -157,9 +157,8 @@ EMSCRIPTEN_KEEPALIVE void frontier_shape_player(const float* numbers, std::size_
 
 /// Shows the player from the front. Returns false when this is no moment for it.
 EMSCRIPTEN_KEEPALIVE bool frontier_portrait(float turn, float close, float aside) {
-    return g_app != nullptr &&
-           g_app->game.ShowPortrait(
-               frontier::Game::Portrait{.turn = turn, .close = close, .aside = aside});
+    return g_app != nullptr && g_app->game.ShowPortrait(frontier::Game::Portrait{
+                                   .turn = turn, .close = close, .aside = aside});
 }
 
 EMSCRIPTEN_KEEPALIVE void frontier_end_portrait() {

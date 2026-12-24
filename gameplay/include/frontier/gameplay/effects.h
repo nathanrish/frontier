@@ -21,6 +21,10 @@ public:
     void Splash(const Vec3& at);
     void Explosion(const Vec3& at);
     void Fuse(const Vec3& at);
+    /// A bolt from the clouds, and what it throws up.
+    void Lightning(const Vec3& at);
+    /// Breath that shows in the cold.
+    void Breath(const Vec3& at, const Vec3& velocity);
     void Shake(float amount) { shake_ = std::min(1.0F, shake_ + amount); }
 
     void Draw(DrawList& list, std::vector<Puff>& puffs, std::vector<PointLight>& lights,
@@ -46,6 +50,13 @@ private:
         float glow{0.0F};
         float seed{0.0F};
     };
+    /// One straight piece of a bolt.
+    struct Bolt {
+        Vec3 from{0.0F};
+        Vec3 to{0.0F};
+        float width{0.1F};
+        float age{0.0F};
+    };
     struct Flash {
         Vec3 position{0.0F};
         Vec3 color{1.0F};
@@ -59,6 +70,7 @@ private:
 
     std::vector<Particle> particles_;
     std::vector<Flash> flashes_;
+    std::vector<Bolt> bolts_;
     Random random_{77};
     float shake_{0.0F};
     float step_{0.0F};

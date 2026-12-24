@@ -34,6 +34,8 @@ struct Environment {
     float fogFalloff{0.012F};
     float exposure{0.9F};
     float saturation{1.05F};
+    float snowLine{1.0e6F}; ///< Snow lies above this height.
+    float shimmer{0.0F};    ///< Hot air that bends the light near the horizon, 0 to 1.
     Vec2 wind{0.35F, 0.15F};
     float timeSeconds{0.0F};
 };

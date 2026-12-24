@@ -185,6 +185,22 @@ test('is ambushed at the ford, shoots back, and starts over after falling', asyn
   expect(problems).toEqual([]);
 });
 
+test('lets the player change the weather, down to snow in town', async ({ page }) => {
+  await open(page, `${PLAY}&fresh=1`);
+  await canvasClick(page);
+  const before = await status(page);
+  expect(before.snowLine).toBeGreaterThan(before.y + 50);
+  await expect(page.locator('#degrees')).toHaveText(/^-?\d+°C$/);
+  for (let i = 1; i <= 7; i += 1) {
+    await pressUntil(page, 'KeyT', (now) => now.weatherChanges >= i);
+  }
+  await expect.poll(async () => (await status(page)).weather).toBe('blizzard');
+  await expect.poll(async () => (await status(page)).temperature).toBeLessThan(-2);
+  await expect(page.locator('#sky')).toHaveText('Blizzard');
+  expect((await status(page)).snowLine).toBeLessThan(before.snowLine);
+  expect((await telemetry(page)).gpuErrors).toBe(0);
+});
+
 test('keeps the game going through GPU device loss', async ({ page }) => {
   await open(page, `${PLAY}&fresh=1`);
   await canvasClick(page);

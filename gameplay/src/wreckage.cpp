@@ -113,7 +113,7 @@ bool Wreckage::Stands(std::uint32_t structure) const {
         things_, [structure](const Thing& thing) { return thing.structure == structure; });
 }
 
-void Wreckage::Explode(PhysicsWorld& physics, const Vec3& center, Effects& effects) {
+void Wreckage::Burst(PhysicsWorld& physics, const Vec3& center) {
     ++blasts_;
     pending_.push_back({center, kBlastReach});
     for (std::size_t i = 0; i < things_.size(); ++i) {
@@ -136,7 +136,38 @@ void Wreckage::Explode(PhysicsWorld& physics, const Vec3& center, Effects& effec
         }
     }
     physics.Blast(center, kBlastReach, kBlastSpeed);
+}
+
+void Wreckage::Explode(PhysicsWorld& physics, const Vec3& center, Effects& effects) {
+    Burst(physics, center);
     effects.Explosion(center);
+}
+
+void Wreckage::Strike(PhysicsWorld& physics, const Vec3& at, Effects& effects) {
+    Burst(physics, at);
+    effects.Lightning(at);
+}
+
+void Wreckage::Blow(PhysicsWorld& physics, const Vec2& wind, float seconds) const {
+    constexpr float kStirs = 9.0F;
+    // About five times what air does to a crate, so that a storm visibly takes things along.
+    constexpr float kForce = 1.9F;
+    if (glm::length(wind) < kStirs) {
+        return;
+    }
+    for (const Thing& thing : things_) {
+        if (!thing.body || thing.structure != 0 || thing.kind == ThingKind::Dynamite) {
+            continue;
+        }
+        const Vec2 past = wind - Vec2{thing.velocity.x, thing.velocity.z};
+        const float area = thing.kind == ThingKind::Beam || thing.kind == ThingKind::Splinter
+                               ? std::min(0.6F, thing.size.y * std::max(thing.size.x, thing.size.z))
+                               : 0.6F;
+        const Vec2 push = past * (glm::length(past) * area * kForce * seconds);
+        // Above the middle, so that it tips over rather than slides.
+        physics.AddImpulse(thing.body, {push.x, glm::length(push) * 0.12F, push.y},
+                           thing.current.position + Vec3{0.0F, 0.3F, 0.0F});
+    }
 }
 
 bool Wreckage::Shoot(PhysicsWorld& physics, BodyHandle body, const Vec3& at, const Vec3& direction,

@@ -153,7 +153,7 @@ private:
     [[nodiscard]] const Vec3& PlayerPosition() const;
     [[nodiscard]] bool MayPose() const;
     [[nodiscard]] Studio FindStudio() const;
-    void PlacePortraitCamera();
+    void PlacePortraitCamera(const Portrait& portrait);
     [[nodiscard]] Result<void> UploadRider(Renderer& renderer);
     void StepPlayer(float step);
     void StepHorse(float step);
@@ -192,7 +192,19 @@ private:
     void Settle(HorseDraw& horse) const;
     void DrawHorses(RenderScene& scene);
     void DrawCast(const Cast& cast, RenderScene& scene);
-    void DrawRain(const Vec3& eye);
+    void DrawFalling(const Vec3& eye, const Vec3& daylight);
+    /// Dust and loose snow that the wind carries past.
+    void DrawDrift(const Vec3& eye, std::vector<Puff>& puffs) const;
+    void StepWeather(float step);
+    void StrikeLightning();
+    [[nodiscard]] Clock Now() const { return {day_, hour_}; }
+    [[nodiscard]] Place PlaceAt(const Vec3& at) const;
+    /// Degrees Celsius where the player is.
+    [[nodiscard]] float TemperatureHere() const;
+    /// Slows a walker down, and lets the wind push.
+    void Hinder(MoveIntent& intent, bool rider) const;
+    /// What people have to say about the weather. Empty when it is nothing special.
+    [[nodiscard]] std::string_view WeatherRemark() const;
     void DrawBirds();
     [[nodiscard]] Result<void> UseScans(Renderer& renderer);
     void AddLights(float lamps, RenderScene& scene) const;
@@ -210,6 +222,7 @@ private:
     std::unique_ptr<Walker> horse_;
     Creatures creatures_;
     WeatherDirector weather_;
+    Exposure exposure_;
     Quest quest_;
     Gunfight fight_;
     Vitality vitality_;
@@ -232,6 +245,7 @@ private:
     bool jumpQueued_{false};
     bool interactQueued_{false};
     bool whistleQueued_{false};
+    bool weatherQueued_{false};
     bool fireQueued_{false};
     bool reloadQueued_{false};
     bool throwQueued_{false};
@@ -269,7 +283,15 @@ private:
     Meshes meshes_;
     std::vector<MeshData> models_;
     bool scanned_{false}; ///< The scanned meshes are in use.
+    std::uint32_t day_{0};
     double hour_{8.5};
+    Vec3 rainDrift_{0.0F}; ///< How far drops, flakes and dust have come, wrapped.
+    Vec3 snowDrift_{0.0F};
+    Vec3 dustDrift_{0.0F};
+    std::uint32_t strikesSeen_{0};
+    std::uint32_t weatherChanges_{0}; ///< Counts the player's own choices.
+    float complaint_{0.0F};           ///< Seconds until the player may speak of heat or cold again.
+    float breath_{0.0F};
     double seconds_{0.0};
 };
 

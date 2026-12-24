@@ -30,7 +30,7 @@ The rules come from the handover's [module contracts](handover/03_MODULE_CONTRAC
 | `collision` | Solid ground and props near the player and the horse |
 | `player` | Walking, jumping, swimming, and the follow camera. The horse uses it too |
 | `creatures` | Animals and townsfolk |
-| `weather`, `quest`, `save` | Weather changes, the story, and the saved game |
+| `climate`, `weather`, `quest`, `save` | Temperature by place and time, weather changes, the story, and the saved game |
 | `models`, `rigs` | Generated shapes, and posing them into people and animals |
 | `figure` | A plain jointed figure that tests skeletons, shown with `figures=1` |
 

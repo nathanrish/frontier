@@ -16,7 +16,7 @@ namespace frontier {
 namespace {
 
 std::optional<Key> ToKey(std::string_view code) {
-    constexpr std::array<std::pair<std::string_view, Key>, 17> kKeys{{{"KeyW", Key::W},
+    constexpr std::array<std::pair<std::string_view, Key>, 18> kKeys{{{"KeyW", Key::W},
                                                                       {"KeyA", Key::A},
                                                                       {"KeyS", Key::S},
                                                                       {"KeyD", Key::D},
@@ -26,6 +26,7 @@ std::optional<Key> ToKey(std::string_view code) {
                                                                       {"KeyG", Key::G},
                                                                       {"KeyH", Key::H},
                                                                       {"KeyR", Key::R},
+                                                                      {"KeyT", Key::T},
                                                                       {"Space", Key::Space},
                                                                       {"ShiftLeft", Key::Shift},
                                                                       {"ShiftRight", Key::Shift},

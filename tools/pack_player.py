@@ -338,11 +338,11 @@ def hair(shapes, name):
 
 def beard(shapes, face, style):
     body = shapes.body()
-    length = {"moustache": 0.05, "short": 0.09, "full": 0.24}[style]
+    length = {"moustache": 0.03, "short": 0.09, "full": 0.24}[style]
     part = people.grow_beard(replace(face), body, (0.3, 0.3, 0.3), length)
     if style == "moustache":
         spot = part.points - body.joint("Head")
-        lip = (spot[:, 1] > -0.36) & (spot[:, 1] < -0.02) & (np.abs(spot[:, 0]) < 0.36)
+        lip = (spot[:, 1] > -0.36) & (spot[:, 1] < -0.02) & (np.abs(spot[:, 0]) < 0.25)
         part = part.keep(part.triangles[lip[part.triangles].any(1)])
     pixels = np.asarray(part.image, np.float32)
     light = linear(pixels[..., :3]).mean(2) / 0.3
@@ -670,7 +670,8 @@ def main():
     jobs += [(make_small, (shapes, folder, "scarf", 0))]
     jobs += [(make_small, (shapes, folder, "beard", i)) for i in range(len(BEARDS))]
     if len(sys.argv) > 3:  # Only some of the files, for trying things out.
-        jobs = [(f, t) for f, t in jobs if f.__name__ == "make_outfit" and str(t[2]) in sys.argv[3:]]
+        names = lambda f, t: f"{t[2]}{t[3]}" if f is make_small else f"{f.__name__[5:]}{t[2]}"
+        jobs = [(f, t) for f, t in jobs if names(f, t) in sys.argv[3:]]
     with ProcessPoolExecutor(6) as pool:
         for job in [pool.submit(f, t) for f, t in jobs]:
             job.result()

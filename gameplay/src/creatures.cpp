@@ -232,7 +232,8 @@ void Creatures::StepPerson(Person& person, Placement& placement, const Presence&
         return;
     }
     const auto now = static_cast<float>(hour);
-    const bool night = now > person.bedtime || now < 6.0F + person.restlessness;
+    const bool night =
+        player.foulWeather || now > person.bedtime || now < 6.0F + person.restlessness;
     const Vec3 door = doors_[person.door];
     if (person.indoors) {
         if (!night) {
@@ -380,7 +381,8 @@ void Creatures::Hold(Entity entity, const Vec3& listener, float seconds) {
     placement->current.yaw = TurnTowards(placement->current.yaw, YawOf(direction), 0.3F);
 }
 
-std::string_view Creatures::Greet(Entity entity, const Vec3& listener, double hour, bool raining) {
+std::string_view Creatures::Greet(Entity entity, const Vec3& listener, double hour,
+                                  std::string_view remark) {
     static constexpr std::array<std::string_view, 12> kLines{
         "Mail wagon never made it in. Third week running with no letters.",
         "Mind the river if the bed drops away. The ford by the road is the safe way over.",
@@ -400,8 +402,8 @@ std::string_view Creatures::Greet(Entity entity, const Vec3& listener, double ho
         return {};
     }
     const std::size_t turn = person->nextLine++;
-    if (raining && turn % 3U == 0U) {
-        return "Rain at last. The creek needed it, even if my boots did not.";
+    if (!remark.empty() && turn % 3U == 0U) {
+        return remark;
     }
     if (hour > 19.5 && turn % 3U == 1U) {
         return "Getting late. Lamps are lit, and I ought to be indoors.";

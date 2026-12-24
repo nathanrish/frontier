@@ -91,7 +91,7 @@ void Walker::Step(PhysicsWorld& physics, const MoveIntent& intent,
     const float depth = -current_.position.y;
     swimming_ = depth > tuning_.floatDepth - (swimming_ ? 0.10F : 0.0F);
 
-    float speed = intent.run ? tuning_.runSpeed : tuning_.walkSpeed;
+    float speed = (intent.run ? tuning_.runSpeed : tuning_.walkSpeed) * intent.pace;
     if (swimming_) {
         speed = tuning_.swimSpeed;
     } else if (depth > 0.0F) {
@@ -103,6 +103,11 @@ void Walker::Step(PhysicsWorld& physics, const MoveIntent& intent,
         const Vec2 facing{-std::sin(current_.yaw), -std::cos(current_.yaw)};
         const float along = glm::dot(facing, intent.direction) / amount;
         desired = facing * (speed * amount * std::max(0.18F, along));
+    }
+    if (!grounded_ && !swimming_) {
+        desired += intent.wind * 3.0F;
+    } else if (amount > 0.01F) {
+        desired += intent.wind;
     }
     for (const Obstacle& obstacle : obstacles) {
         const Vec2 offset{current_.position.x - obstacle.position.x,

@@ -46,7 +46,7 @@ Settings go in the URL, for example `?hour=21&weather=storm`. The most useful:
 | --- | --- |
 | `quality` | `auto` (default), `low`, `medium`, `high`, `ultra` |
 | `hour`, `day-minutes` | Time of day at the start; real minutes per game day, where 0 stops the clock |
-| `weather` | `auto` (default), `clear`, `cloudy`, `rain`, `storm`, `fog` |
+| `weather` | `auto` (default), `clear`, `cloudy`, `rain`, `storm`, `fog`, `heat`, `dust`, `blizzard` |
 | `camera` | `follow` (default), or `fly` for a free camera without the game |
 | `fresh=1` | Ignore the saved game |
 | `figures=1` | Draw people as plain jointed figures, to test skeletons |

@@ -11,6 +11,11 @@ namespace frontier {
 
 namespace {
 
+// MakeHuman's own ends are 1.15 and 2.5 m tall. Saddles and doors here fit people in between.
+constexpr float kHeightReach = 0.4F;
+// Its heaviest people are only stout, so the slider goes on past them. Without muscle
+// they are heavy enough, and more would pull clothes out of shape.
+constexpr float kWeightReach = 0.65F;
 constexpr std::uint32_t kShapeMagic = 0x534C5946U;
 constexpr std::uint32_t kPieceMagic = 0x504C5946U;
 constexpr std::uint32_t kMaxChanges = 64;
@@ -45,10 +50,12 @@ std::array<float, kCorners> CornerWeights(const PlayerShape& shape) {
             }
         }
     }
+    const float firm = 1.0F + std::min(shape.muscle, 0.0F);
+    const float reach = shape.weight > 0.0F ? 1.0F + (kWeightReach * firm) : 1.0F;
     for (const float sex : sexes) {
         for (const float age : ages) {
             for (const float muscle : Spread(shape.muscle)) {
-                for (const float weight : Spread(shape.weight)) {
+                for (const float weight : Spread(shape.weight * reach)) {
                     weights[next++] = sex * age * muscle * weight;
                 }
             }
@@ -56,18 +63,18 @@ std::array<float, kCorners> CornerWeights(const PlayerShape& shape) {
     }
     for (const float sex : sexes) {
         for (const float age : ages) {
-            weights[next++] = sex * age * std::max(-shape.height, 0.0F);
-            weights[next++] = sex * age * std::max(shape.height, 0.0F);
+            weights[next++] = sex * age * kHeightReach * std::max(-shape.height, 0.0F);
+            weights[next++] = sex * age * kHeightReach * std::max(shape.height, 0.0F);
         }
     }
     return weights;
 }
 
 Vec3 UnpackNormal(std::uint32_t packed) {
-    const auto part = [packed](int shift) {
+    const auto part = [packed](std::uint32_t shift) {
         return static_cast<float>(static_cast<std::int8_t>((packed >> shift) & 0xFFU)) / 127.0F;
     };
-    return {part(0), part(8), part(16)};
+    return {part(0U), part(8U), part(16U)};
 }
 
 /// Normals of a welded mesh, one per corner, as the triangles have them.
@@ -267,8 +274,8 @@ PlayerBody::Shaped PlayerBody::Shape(const PlayerShape& shape) const {
             corner.position = after[i];
             const Vec3 normal = piece.normals[i] + is[i] - was[i];
             const float length = glm::length(normal);
-            corner.normal = PackNormal(length > 0.1F ? normal / length : piece.normals[i],
-                                       SurfaceKind::Person);
+            corner.normal =
+                PackNormal(length > 0.1F ? normal / length : piece.normals[i], SurfaceKind::Person);
             out.model.mesh.vertices.push_back(corner);
         }
         out.model.skin.insert(out.model.skin.end(), piece.model.skin.begin(),

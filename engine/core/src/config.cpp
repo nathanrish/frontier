@@ -49,8 +49,8 @@ struct Choice {
 
 constexpr std::array<std::string_view, 5> kQualities{"auto", "low", "medium", "high", "ultra"};
 constexpr std::array<std::string_view, 2> kCameras{"follow", "fly"};
-constexpr std::array<std::string_view, 6> kWeathers{"auto", "clear", "cloudy",
-                                                    "rain", "storm", "fog"};
+constexpr std::array<std::string_view, 9> kWeathers{"auto", "clear", "cloudy", "rain",    "storm",
+                                                    "fog",  "heat",  "dust",   "blizzard"};
 constexpr std::array<Choice, 3> kChoices{{{"quality", &RuntimeConfig::quality, kQualities},
                                           {"camera", &RuntimeConfig::camera, kCameras},
                                           {"weather", &RuntimeConfig::weather, kWeathers}}};

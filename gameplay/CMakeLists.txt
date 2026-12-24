@@ -1,4 +1,5 @@
 add_library(frontier_gameplay STATIC
+    src/climate.cpp
     src/collision.cpp
     src/creatures.cpp
     src/effects.cpp

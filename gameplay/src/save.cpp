@@ -1,5 +1,6 @@
 #include "frontier/gameplay/save.h"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdio>
@@ -9,9 +10,14 @@ namespace frontier {
 
 namespace {
 
-constexpr std::string_view kHeader = "frontier-save 2";
-/// From before the ambush. It lacks the last field.
-constexpr std::string_view kOldHeader = "frontier-save 1";
+constexpr std::string_view kHeader = "frontier-save 3";
+/// Older versions lack the last fields.
+struct OldVersion {
+    std::string_view header;
+    std::size_t missing;
+};
+constexpr std::array kOldVersions{OldVersion{"frontier-save 2", 1},
+                                  OldVersion{"frontier-save 1", 2}};
 
 struct Field {
     std::string_view name;
@@ -20,8 +26,8 @@ struct Field {
     bool whole;
 };
 constexpr double kEdge = TerrainField::kHalfExtent;
-constexpr std::array<Field, 14> kFields{{{"hour", 0.0, 24.0, false},
-                                         {"weather", 0.0, 4.0, true},
+constexpr std::array<Field, 15> kFields{{{"hour", 0.0, 24.0, false},
+                                         {"weather", 0.0, 7.0, true},
                                          {"stage", 0.0, 4.0, true},
                                          {"mail", 0.0, 15.0, true},
                                          {"mounted", 0.0, 1.0, true},
@@ -33,7 +39,8 @@ constexpr std::array<Field, 14> kFields{{{"hour", 0.0, 24.0, false},
                                          {"horse.y", -50.0, 1000.0, false},
                                          {"horse.z", -kEdge, kEdge, false},
                                          {"horse.yaw", -10.0, 10.0, false},
-                                         {"fate", 0.0, 3.0, true}}};
+                                         {"fate", 0.0, 3.0, true},
+                                         {"day", 0.0, 100000.0, true}}};
 using Values = std::array<double, kFields.size()>;
 
 std::unexpected<Error> Invalid(std::string message) {
@@ -61,7 +68,8 @@ std::string Encode(const SaveData& data) {
                         data.horse.position.y,
                         data.horse.position.z,
                         data.horse.yaw,
-                        static_cast<double>(data.fate)};
+                        static_cast<double>(data.fate),
+                        static_cast<double>(data.day)};
     std::string text(kHeader);
     for (std::size_t i = 0; i < kFields.size(); ++i) {
         std::array<char, 32> number{};
@@ -82,11 +90,15 @@ Result<SaveData> Decode(std::string_view text) {
         return line;
     };
     const std::string_view header = takeLine();
-    if (header != kHeader && header != kOldHeader) {
-        return Invalid("not a save of a known version");
+    std::size_t fields = kFields.size();
+    if (header != kHeader) {
+        const auto old = std::ranges::find(kOldVersions, header, &OldVersion::header);
+        if (old == kOldVersions.end()) {
+            return Invalid("not a save of a known version");
+        }
+        fields -= old->missing;
     }
     Values values{};
-    const std::size_t fields = kFields.size() - (header == kOldHeader ? 1U : 0U);
     for (std::size_t i = 0; i < fields; ++i) {
         const Field& field = kFields[i];
         const std::string_view line = takeLine();
@@ -113,6 +125,7 @@ Result<SaveData> Decode(std::string_view text) {
     data.stage = static_cast<std::uint32_t>(values[2]);
     data.mail = static_cast<std::uint32_t>(values[3]);
     data.fate = static_cast<std::uint32_t>(values[13]);
+    data.day = static_cast<std::uint32_t>(values[14]);
     data.mounted = values[4] > 0.5;
     data.player = {{real(5), real(6), real(7)}, real(8)};
     data.horse = {{real(9), real(10), real(11)}, real(12)};

@@ -147,6 +147,7 @@ void Game::OnFrame(const InputState& input, double deltaSeconds) {
     whistleQueued_ = whistleQueued_ || input.WasPressed(Key::H);
     fireQueued_ = fireQueued_ || input.clicked || input.WasPressed(Key::F);
     reloadQueued_ = reloadQueued_ || input.WasPressed(Key::R);
+    weatherQueued_ = weatherQueued_ || input.WasPressed(Key::T);
     throwQueued_ = throwQueued_ || input.WasPressed(Key::G);
     otherQueued_ = otherQueued_ || input.WasPressed(Key::Q);
 }
@@ -257,8 +258,7 @@ void Game::Interact() {
             subtitleSeconds_ = 0.0F;
             ++talkCount_;
         } else {
-            Say("Townsperson",
-                creatures_.Greet(*person_, position, hour_, weather_.Current().rain > 0.3F), 5.0F);
+            Say("Townsperson", creatures_.Greet(*person_, position, hour_, WeatherRemark()), 5.0F);
         }
         break;
     case Action::Collect:
@@ -323,7 +323,8 @@ void Game::StepPlayer(float step) {
     if (fall_) {
         return;
     }
-    const MoveIntent intent = rise_ < 1.0F ? MoveIntent{} : Intent();
+    MoveIntent intent = rise_ < 1.0F ? MoveIntent{} : Intent();
+    Hinder(intent, mounted_);
     PhysicsWorld& physics = collision_->Physics();
     if (mounted_) {
         horse_->Step(physics, intent, {}, step);
@@ -628,9 +629,13 @@ void Game::OnFixedUpdate(double stepSeconds, JobSystem& jobs) {
     const auto step = static_cast<float>(stepSeconds);
     seconds_ += stepSeconds;
     if (config_.dayMinutes > 0.0) {
-        hour_ = std::fmod(hour_ + (stepSeconds * 24.0 / (config_.dayMinutes * 60.0)), 24.0);
+        hour_ += stepSeconds * 24.0 / (config_.dayMinutes * 60.0);
+        if (hour_ >= 24.0) {
+            hour_ -= 24.0;
+            ++day_;
+        }
     }
-    weather_.Step(step);
+    StepWeather(step);
     if (collision_ == nullptr) {
         return;
     }
@@ -676,8 +681,11 @@ void Game::OnFixedUpdate(double stepSeconds, JobSystem& jobs) {
     }
     const float noise =
         mounted_ ? std::min(horse_->Stride(), 2.0F) : std::min(player_->Speed() / 4.0F, 1.2F);
-    creatures_.Step({PlayerPosition(), noise_ > 0.0F ? 4.0F : noise}, hour_, collision_->Physics(),
-                    step);
+    const Weather& weather = weather_.Current();
+    creatures_.Step({.position = PlayerPosition(),
+                     .noise = noise_ > 0.0F ? 4.0F : noise,
+                     .foulWeather = weather.dust > 0.6F || weather.wind > 1.1F},
+                    hour_, collision_->Physics(), step);
     collision_->Physics().Step(step);
 }
 
@@ -793,6 +801,9 @@ void Game::ShapePlayer(const PlayerShape& shape) {
 
 Result<void> Game::UploadRider(Renderer& renderer) {
     reshaped_ = false;
+    if (!cast_) {
+        return {};
+    }
     const Cast::Model& model = cast_->ModelOf(Body::Rider, 0);
     if (model.mesh.indices.empty()) {
         return {};
@@ -842,10 +853,10 @@ Result<void> Game::UseScans(Renderer& renderer) {
             meshes_.horse[level] = *mesh;
         }
     }
+    if (auto uploaded = UploadRider(renderer); !uploaded) {
+        return uploaded;
+    }
     if (cast_) {
-        if (auto uploaded = UploadRider(renderer); !uploaded) {
-            return uploaded;
-        }
         for (std::size_t body = 1; body < kBodies; ++body) {
             for (std::size_t level = 0; level < Cast::kLevels; ++level) {
                 const Cast::Model& model = cast_->ModelOf(static_cast<Body>(body), level);
@@ -1132,33 +1143,196 @@ void Game::DrawCast(const Cast& cast, RenderScene& scene) {
     }
 }
 
-void Game::DrawRain(const Vec3& eye) {
+Place Game::PlaceAt(const Vec3& at) const {
+    return {.height = at.y, .aridity = field_->Aridity(at.x, at.z)};
+}
+
+float Game::TemperatureHere() const {
+    return Temperature(Now(), weather_.Current(), PlaceAt(PlayerPosition()));
+}
+
+std::string_view Game::WeatherRemark() const {
     const Weather& weather = weather_.Current();
-    const int count = static_cast<int>(weather.rain * 1100.0F);
+    const float temperature = TemperatureHere();
+    if (weather.dust > 0.3F) {
+        return "Get a cloth over your face and get inside. This dust will skin you.";
+    }
+    if (weather.rain > 0.3F) {
+        return SnowShare(temperature) > 0.5F
+                   ? "Snow, down here! Stay by the fire, or it will have your fingers."
+                   : "Rain at last. The creek needed it, even if my boots did not.";
+    }
+    if (temperature > 33.0F) {
+        return "Hot enough to fry an egg on the anvil. The river is the only cool place left.";
+    }
+    return temperature < 0.0F ? "Cold enough to freeze the pump. Keep moving, or find a fire."
+                              : std::string_view{};
+}
+
+void Game::Hinder(MoveIntent& intent, bool rider) const {
+    if (quest_.InFight()) {
+        return; // Nobody loses a gunfight to the weather.
+    }
+    const Vec3& at = PlayerPosition();
+    const float snow = SnowCover(weather_.SnowLine(), at.y);
+    intent.pace = (rider ? 0.5F + (0.5F * exposure_.Pace()) : exposure_.Pace()) *
+                  (1.0F - ((rider ? 0.15F : 0.28F) * snow));
+    constexpr float kPushes = 9.0F;
+    const Vec2 wind = weather_.Wind();
+    const float speed = glm::length(wind);
+    if (speed > kPushes) {
+        intent.wind = wind / speed * ((speed - kPushes) * (rider ? 0.07F : 0.14F));
+    }
+}
+
+void Game::StrikeLightning() {
+    // Close enough to feel, and close enough to be thrown when luck is out. Never in a fight.
+    Random random((static_cast<std::uint64_t>(weather_.Strikes()) * 977U) + day_);
+    const float turn = follow_.Yaw() + random.Range(-1.0F, 1.0F); // Mostly where it can be seen.
+    const float distance = random.Range(quest_.InFight() || dialog_ ? 38.0F : 5.0F, 60.0F);
+    const Vec3 at = PlayerPosition();
+    const Vec3 spot =
+        field_->Ground(at.x - (std::sin(turn) * distance), at.z - (std::cos(turn) * distance));
+    const bool town = glm::length(Vec2{spot.x, spot.z}) < 90.0F;
+    if (collision_->Ready(spot) && !town) {
+        fight_.Strike(collision_->Physics(), {spot.x, std::max(spot.y, 0.0F), spot.z});
+    }
+}
+
+void Game::StepWeather(float step) {
+    const Vec3 at = PlayerPosition();
+    const Place place = PlaceAt(at);
+    if (std::exchange(weatherQueued_, false)) {
+        weather_.Advance();
+        ++weatherChanges_;
+    }
+    weather_.Step(step, Now(), place, quest_.InFight());
+
+    const Weather& weather = weather_.Current();
+    const Vec2 wind = weather_.Wind();
+    const auto carry = [step](Vec3& drift, const Vec3& velocity) {
+        // Every box that wraps these fits a whole number of times.
+        drift = glm::mod(drift + (velocity * step), Vec3{1872.0F});
+    };
+    carry(rainDrift_, {wind.x * 0.25F, -13.0F, wind.y * 0.25F});
+    carry(snowDrift_, {wind.x * 0.75F, -1.7F, wind.y * 0.75F});
+    carry(dustDrift_, {wind.x * 0.9F, 0.0F, wind.y * 0.9F});
+    if (collision_ == nullptr || flying_ || !player_) {
+        return;
+    }
+    if (std::exchange(strikesSeen_, weather_.Strikes()) != weather_.Strikes() && placed_) {
+        StrikeLightning();
+    }
+    // The gang's cover stays where it was built until the fight is over.
+    if (!quest_.InFight() && !(prepared_ && quest_.GetStage() == Quest::Stage::ReturnToMarshal)) {
+        fight_.Loose().Blow(collision_->Physics(), wind, step);
+    }
+
+    const float temperature = Temperature(Now(), weather, place);
+    float fire = 0.0F;
+    for (const Vec3& hearth : {town_.townFire, town_.wagonFire}) {
+        fire = std::max(fire, 1.0F - Smoothstep(3.0F, 11.0F, glm::distance(at, hearth)));
+    }
+    exposure_.Step(temperature, weather.wind, fire, at.y < -0.25F, step);
+    constexpr float kLeastHealth = 45.0F; // It wears people down but does not kill them.
+    if (exposure_.Strain() > 0.9F && !quest_.InFight() && vitality_.Health() > kLeastHealth) {
+        vitality_.Hurt(2.5F * step);
+    }
+    complaint_ = std::max(0.0F, complaint_ - step);
+    if (exposure_.Strain() > 0.45F && complaint_ <= 0.0F && subtitleSeconds_ <= 0.0F && !dialog_ &&
+        script_.empty() && !quest_.InFight()) {
+        complaint_ = 75.0F;
+        Say(kYou,
+            exposure_.Freezing() ? "Can't feel my hands. I need a fire, or lower ground."
+                                 : "This heat is killing me. Water... I have to get to the river.",
+            4.5F);
+    }
+    breath_ -= step;
+    if (temperature < 4.0F && breath_ <= 0.0F && !fall_) {
+        breath_ = 2.6F;
+        const float yaw = (mounted_ ? horse_ : player_)->Current().yaw;
+        const Vec3 ahead{-std::sin(yaw), 0.0F, -std::cos(yaw)};
+        fight_.Sights().Breath(at + Vec3{0.0F, mounted_ ? 2.45F : 1.58F, 0.0F} + (ahead * 0.2F),
+                               (ahead * 0.7F) + Vec3{wind.x * 0.1F, 0.1F, wind.y * 0.1F});
+    }
+}
+
+void Game::DrawFalling(const Vec3& eye, const Vec3& daylight) {
+    const Weather& weather = weather_.Current();
+    const float share = SnowShare(Temperature(Now(), weather, PlaceAt(eye)));
     constexpr float kBox = 26.0F;
     constexpr float kTall = 16.0F;
-    const auto time = static_cast<float>(std::fmod(seconds_, 600.0));
-    const Vec3 fall{weather.wind * 3.0F, -13.0F, weather.wind * 1.4F};
-    const Quat tilt(Vec3{0.0F, 1.0F, 0.0F}, glm::normalize(-fall)); // Rotates one onto the other.
-    // Drops are fixed in the world and wrap around the camera, so moving through them looks right.
+    // Both are fixed in the world and wrap around the camera, so moving through them looks right.
     const auto wrap = [](float value, float center, float size) {
         const float low = center - (size * 0.5F);
         return low + (value - low) - (std::floor((value - low) / size) * size);
     };
     Random random(3);
-    for (int i = 0; i < count; ++i) {
-        const Vec3 start{random.Range(0.0F, kBox), random.Range(0.0F, kTall),
-                         random.Range(0.0F, kBox)};
-        const Vec3 at = start + (fall * time);
-        const Vec3 drop{wrap(at.x, eye.x, kBox), wrap(at.y, eye.y, kTall), wrap(at.z, eye.z, kBox)};
-        if (glm::distance(drop, eye) > 1.6F) { // Closer ones would look like sticks.
-            draws_.Add(ModelPart::RainDrop, {drop, tilt});
+    const auto scatter = [&](ModelPart part, float amount, const Vec3& drift, const Quat& turn,
+                             float closest, const std::optional<Vec3>& glow) {
+        const int count = static_cast<int>(amount);
+        for (int i = 0; i < count; ++i) {
+            const Vec3 start{random.Range(0.0F, kBox), random.Range(0.0F, kTall),
+                             random.Range(0.0F, kBox)};
+            const Vec3 at = start + drift;
+            const Vec3 one{wrap(at.x, eye.x, kBox), wrap(at.y, eye.y, kTall),
+                           wrap(at.z, eye.z, kBox)};
+            if (glm::distance(one, eye) > closest) { // Closer ones would look like sticks.
+                draws_.Add(part, {one, turn}, glow.value_or(Vec3{0.5F}), Vec3{1.0F},
+                           glow.has_value());
+            }
+        }
+    };
+    const Vec2 wind = weather_.Wind() * 0.25F;
+    const Quat tilt(Vec3{0.0F, 1.0F, 0.0F}, glm::normalize(Vec3{-wind.x, 13.0F, -wind.y}));
+    scatter(ModelPart::RainDrop, weather.rain * 1100.0F * (1.0F - share), rainDrift_, tilt, 1.6F,
+            std::nullopt);
+    // Flakes let light through, so they look as bright as the sky from every side.
+    const Quat along(Vec3{0.0F, 1.0F, 0.0F},
+                     glm::normalize(Vec3{-wind.x * 3.0F, 1.7F, -wind.y * 3.0F}));
+    scatter(ModelPart::SnowFlake, weather.rain * 4200.0F * share, snowDrift_, along, 1.8F,
+            glm::min(daylight * 0.85F, Vec3{1.0F}));
+}
+
+void Game::DrawDrift(const Vec3& eye, std::vector<Puff>& puffs) const {
+    const Weather& weather = weather_.Current();
+    const float snow = Smoothstep(0.9F, 1.25F, weather.wind) *
+                       SnowCover(weather_.SnowLine(), eye.y) * (1.0F - weather.dust);
+    const float strength = std::max(weather.dust, snow);
+    if (strength < 0.02F) {
+        return;
+    }
+    constexpr float kBox = 52.0F;
+    constexpr int kCount = 64;
+    const Vec3 tint = snow > weather.dust ? Vec3{0.42F, 0.44F, 0.47F} : Vec3{0.40F, 0.28F, 0.17F};
+    Random random(9);
+    for (int i = 0; i < kCount; ++i) {
+        const Vec2 start{random.Range(0.0F, kBox), random.Range(0.0F, kBox)};
+        const float rise = random.Range(0.2F, 5.0F);
+        const float size = random.Range(3.0F, 8.0F);
+        const float haste = i % 2 == 0 ? 1.0F : 2.0F; // Not all at the same speed.
+        const auto wrap = [](float value, float center) {
+            const float low = center - (kBox * 0.5F);
+            return value - (std::floor((value - low) / kBox) * kBox);
+        };
+        const float x = wrap(start.x + (dustDrift_.x * haste), eye.x);
+        const float z = wrap(start.y + (dustDrift_.z * haste), eye.z);
+        const float distance = std::hypot(x - eye.x, z - eye.z);
+        // Fades out at the edge, where it wraps, and close by, where it would fill the view.
+        const float fade = Smoothstep(3.0F, 9.0F, distance) *
+                           (1.0F - Smoothstep(kBox * 0.36F, kBox * 0.5F, distance));
+        if (fade > 0.02F) {
+            puffs.push_back({.position = {x, field_->Height(x, z) + rise, z},
+                             .size = size,
+                             .traits = {random.Unit(), 0.0F, 0.0F, 0.0F},
+                             .tint = PackColor(tint, 0.42F * strength * fade)});
         }
     }
 }
 
 void Game::DrawBirds() {
-    if (LampLevel(hour_) > 0.6F || weather_.Current().rain > 0.4F) {
+    if (LampLevel(hour_) > 0.6F || weather_.Current().rain > 0.4F ||
+        weather_.Current().wind > 1.1F) {
         return;
     }
     const auto time = static_cast<float>(std::fmod(seconds_, 7200.0));
@@ -1216,7 +1390,7 @@ void Game::OnExtract(double alpha, RenderScene& scene) {
         camera_.yaw += shake * shake * 0.035F * std::sin(beat);
         camera_.pitch += shake * shake * 0.045F * std::sin((beat * 1.31F) + 1.0F);
         if (portrait_) {
-            PlacePortraitCamera();
+            PlacePortraitCamera(*portrait_);
         }
     }
     scene.camera = camera_;
@@ -1225,6 +1399,7 @@ void Game::OnExtract(double alpha, RenderScene& scene) {
     const Vec3 flash = Vec3{0.42F, 0.46F, 0.60F} * weather_.Flash();
     scene.environment.skyZenith += flash * 0.7F;
     scene.environment.skyHorizon += flash;
+    scene.environment.snowLine = weather_.SnowLine();
     view_.Extract(scene);
     if (!meshes_.identity) {
         return;
@@ -1251,7 +1426,8 @@ void Game::OnExtract(double alpha, RenderScene& scene) {
     DrawActors(blend);
     DrawHorses(scene);
     DrawPeople(scene);
-    DrawRain(camera_.position);
+    DrawFalling(camera_.position, scene.environment.skyHorizon);
+    DrawDrift(camera_.position, scene.puffs);
     DrawBirds();
     const auto time = static_cast<float>(std::fmod(seconds_, 1000.0));
     fight_.Loose().Draw(draws_, blend);
@@ -1286,17 +1462,18 @@ void Game::OnExtract(double alpha, RenderScene& scene) {
         const auto part = static_cast<ModelPart>(i);
         const std::vector<Instance>& instances = draws_.Instances(part);
         if (!instances.empty()) {
-            const bool shadow = part != ModelPart::RainDrop && part != ModelPart::Flame &&
+            const bool shadow = part != ModelPart::RainDrop && part != ModelPart::SnowFlake &&
+                                part != ModelPart::Bolt && part != ModelPart::Flame &&
                                 part != ModelPart::Lantern && part != ModelPart::Spark;
             scene.dynamics.push_back({meshes_.parts[i], instances, shadow});
         }
     }
     AddLights(lamps, scene);
     if (portrait_ && lamps > 0.02F) { // At night they hold a lantern up, so to speak.
-        scene.lights.push_back({.position = camera_.position + Vec3{0.0F, 0.7F, 0.0F} -
-                                            (camera_.Right() * 0.9F),
-                                .reach = 9.0F,
-                                .color = Vec3{0.95F, 0.72F, 0.50F} * lamps});
+        scene.lights.push_back(
+            {.position = camera_.position + Vec3{0.0F, 0.7F, 0.0F} - (camera_.Right() * 0.9F),
+             .reach = 9.0F,
+             .color = Vec3{0.95F, 0.72F, 0.50F} * lamps});
     }
 }
 
@@ -1334,8 +1511,8 @@ Game::Studio Game::FindStudio() const {
     for (const float side : {0.7F, -0.7F, 1.2F, -1.2F, 0.2F, 1.8F, -1.8F, 2.5F, -2.5F}) {
         const float yaw = sunny + side;
         const Vec3 back{std::sin(yaw), 0.0F, std::cos(yaw)}; // From the player to the camera.
-        const auto hit = collision_->Physics().CastRay(chest, back, 5.5F,
-                                                       PhysicsWorld::RayTargets::Fixed);
+        const auto hit =
+            collision_->Physics().CastRay(chest, back, 5.5F, PhysicsWorld::RayTargets::Fixed);
         const float room = hit ? hit->distance : 5.5F;
         if (room > most + 0.5F) {
             most = room;
@@ -1345,10 +1522,10 @@ Game::Studio Game::FindStudio() const {
     return best;
 }
 
-void Game::PlacePortraitCamera() {
+void Game::PlacePortraitCamera(const Portrait& portrait) {
     const float head =
         cast_ && RealisticPeople() ? cast_->Bones(Body::Rider).RestPosition(6).y + 0.07F : 1.62F;
-    const float close = Smoothstep(0.0F, 1.0F, portrait_->close);
+    const float close = Smoothstep(0.0F, 1.0F, portrait.close);
     camera_.verticalFov = glm::radians(30.0F);
     const float slope = std::tan(camera_.verticalFov * 0.5F);
     // Half of what the view shows from top to bottom, and the height in its middle.
@@ -1358,10 +1535,9 @@ void Game::PlacePortraitCamera() {
     camera_.yaw = studio_.yaw;
     camera_.pitch = std::lerp(-0.05F, 0.0F, close);
     camera_.position = studio_.position + Vec3{0.0F, middle, 0.0F} -
-                       (camera_.Forward() * distance) -
-                       (camera_.Right() * (portrait_->aside * half));
-    camera_.position.y = std::max(
-        camera_.position.y, field_->Height(camera_.position.x, camera_.position.z) + 0.25F);
+                       (camera_.Forward() * distance) - (camera_.Right() * (portrait.aside * half));
+    camera_.position.y = std::max(camera_.position.y,
+                                  field_->Height(camera_.position.x, camera_.position.z) + 0.25F);
 }
 
 void Game::PlaceCamera(Vec3 position, float yaw, float pitch) {
@@ -1395,7 +1571,8 @@ std::string Game::Save() const {
     }
     // A fight is not saved. The game continues from just before it.
     const bool fighting = quest_.InFight() && checkpoint_.has_value();
-    return Encode({.hour = hour_,
+    return Encode({.day = day_,
+                   .hour = hour_,
                    .weather = static_cast<std::uint32_t>(weather_.Preset()),
                    .stage = static_cast<std::uint32_t>(fighting ? Quest::Stage::ReturnToMarshal
                                                                 : quest_.GetStage()),
@@ -1436,7 +1613,9 @@ Result<void> Game::Restore(std::string_view text) {
     place(*player_, data->player);
     place(*horse_, data->horse);
     mounted_ = data->mounted;
+    day_ = data->day;
     hour_ = std::fmod(data->hour, 24.0);
+    exposure_.Clear();
     weather_.Restore(data->weather);
     dialog_.reset();
     placed_ = false;
@@ -1452,7 +1631,7 @@ SoundState Game::Sound() const {
     };
     SoundState sound;
     sound.wind = 0.15F + (0.85F * weather.wind);
-    sound.rain = weather.rain;
+    sound.rain = weather.rain * (1.0F - SnowShare(TemperatureHere()));
     sound.river = 1.0F - Smoothstep(10.0F, 110.0F, TerrainField::RiverDistance(at.x, at.z));
     sound.night = LampLevel(hour_) * (1.0F - weather.rain);
     sound.fire = std::max(nearness(town_.townFire, 16.0F), nearness(town_.wagonFire, 16.0F));
@@ -1484,6 +1663,14 @@ std::string Game::StatusJson() const {
     JsonObject json;
     json.Number("hour", hour_);
     json.Text("weather", weather_.Name());
+    json.Integer("day", day_);
+    json.Number("temperature", static_cast<double>(TemperatureHere()));
+    json.Text("weatherTitle", weather_.Title(TemperatureHere()));
+    json.Integer("weatherChanges", weatherChanges_);
+    json.Number("snowLine", static_cast<double>(weather_.SnowLine()));
+    json.Number("strain", static_cast<double>(exposure_.Strain()));
+    json.Boolean("freezing", exposure_.Freezing());
+    json.Integer("strikes", weather_.Strikes());
     json.Integer("chunksActive", status.chunks.active);
     json.Integer("chunksPending",
                  status.chunks.requested + status.chunks.loading + status.chunks.ready);
