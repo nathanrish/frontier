@@ -25,6 +25,7 @@ public:
     [[nodiscard]] Result<TextureSetHandle>
     CreateTextureSet(std::span<const TextureBinding> bindings) override;
     [[nodiscard]] Result<PipelineHandle> CreatePipeline(const PipelineDesc& desc) override;
+    [[nodiscard]] std::uint32_t PendingPipelines() const noexcept override { return pending_; }
     void Destroy(BufferHandle handle) override;
     void Destroy(TextureHandle handle) override;
     void Destroy(TextureSetHandle handle) override;
@@ -46,6 +47,7 @@ public:
     void SimulateLoss() override;
 
     void SetState(DeviceState state) noexcept { state_ = state; }
+    void SetPendingPipelines(std::uint32_t count) noexcept { pending_ = count; }
     [[nodiscard]] std::size_t LiveResources() const noexcept;
     [[nodiscard]] std::uint64_t FramesPresented() const noexcept { return frames_; }
     [[nodiscard]] SurfaceExtent Surface() const noexcept { return surface_; }
@@ -87,6 +89,7 @@ private:
     ColorTarget passColor_{ColorTarget::None};
     bool passDepth_{false};
     std::uint64_t frames_{0};
+    std::uint32_t pending_{0};
 };
 
 } // namespace frontier::rhi

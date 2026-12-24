@@ -50,6 +50,8 @@ std::string ToJson(const TelemetrySnapshot& s) {
     json.Integer("jobs", s.jobs);
     json.Integer("gpuErrors", s.gpuErrors);
     json.Integer("deviceRecoveries", s.deviceRecoveries);
+    json.Integer("pipelines", s.pipelines);
+    json.Integer("pipelinesPending", s.pipelinesPending);
     json.Integer("inputEvents", s.inputEvents);
     json.Raw("camera", camera.Finish());
     json.Text("adapter", s.adapter);

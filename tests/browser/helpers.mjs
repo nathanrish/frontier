@@ -12,19 +12,19 @@ export const telemetry = (page) => page.evaluate(() => globalThis.frontier.telem
  * A timeout shows how far the page got, and whether it was hidden, since browsers stop drawing
  * hidden pages. `logs` are the page's own messages, if the caller has them.
  */
-export async function waitForFrames(page, count, logs = []) {
+export async function waitForFrames(page, count, logs = [], options = {}) {
   let last;
   try {
     await expect.poll(async () => {
       last = await page.evaluate(() => {
         const now = globalThis.frontier?.telemetry();
         return {
-          drawn: now?.frames ?? 0, state: now?.state, hidden: document.hidden, focused: document.hasFocus(),
+          drawn: now?.frames ?? 0, state: now?.state, pipelinesPending: now?.pipelinesPending, hidden: document.hidden, focused: document.hasFocus(),
           scans: globalThis.frontier?.scans(), message: document.getElementById('message')?.textContent,
         };
       });
       return last.drawn;
-    }).toBeGreaterThanOrEqual(count);
+    }, options).toBeGreaterThanOrEqual(count);
   } catch (error) {
     throw new Error(`${count} frames were not drawn in time: ${JSON.stringify(last)}\n${logs.join('\n')}`, { cause: error });
   }
@@ -50,7 +50,8 @@ export async function open(page, query = 'camera=fly') {
     if (message.type() === 'error') problems.push(`console: ${message.text()}`);
   });
   await page.goto(`/index.html?${query}${software ? '&quality=low' : ''}`);
-  await waitForFrames(page, 5, logs);
+  // Firefox compiles the pipelines one by one: 5 s on an idle computer, and far longer on a busy one.
+  await waitForFrames(page, 5, logs, software ? {} : { timeout: 60_000 });
   await settle(page);
   await waitForFrames(page, frames(30), logs);
   return { problems, logs };

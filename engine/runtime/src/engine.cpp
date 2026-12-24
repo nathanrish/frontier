@@ -119,6 +119,13 @@ bool Engine::UpdateDevice() {
             Fail(ready.error());
             return false;
         }
+        pipelines_ = device_->PendingPipelines();
+        logger_.Write(LogLevel::Info, "graphics", "preparing pipelines", {{"count", pipelines_}});
+    }
+    if (state_ == EngineState::WaitingForDevice) {
+        if (device_->PendingPipelines() > 0) {
+            return false;
+        }
         const rhi::DeviceInfo& info = device_->Info();
         logger_.Write(LogLevel::Info, "graphics", "device ready",
                       {{"backend", info.backend},
@@ -260,6 +267,8 @@ TelemetrySnapshot Engine::Snapshot() const {
         snapshot.gpuTiming = info.gpuTiming;
         snapshot.gpuBytes = device_->ResourceBytes();
         snapshot.gpuErrors += device_->ErrorCount();
+        snapshot.pipelines = pipelines_;
+        snapshot.pipelinesPending = renderer_ != nullptr ? device_->PendingPipelines() : 0;
         snapshot.adapter = info.vendor + " " + info.architecture;
         if (device_->ErrorCount() > 0) {
             snapshot.lastError = Describe(device_->LastError());

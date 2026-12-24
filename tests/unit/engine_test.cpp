@@ -112,6 +112,36 @@ TEST_F(EngineTest, WaitsForPendingDevice) {
     EXPECT_EQ(engine->State(), EngineState::Running);
 }
 
+TEST_F(EngineTest, WaitsForPipelines) {
+    initialState = rhi::DeviceState::Pending;
+    const auto engine = Make();
+    ASSERT_TRUE(engine->Start().has_value());
+    device->SetPendingPipelines(3);
+    device->SetState(rhi::DeviceState::Ready);
+    Run(*engine, 5);
+    EXPECT_EQ(engine->State(), EngineState::WaitingForDevice);
+    EXPECT_EQ(engine->Snapshot().frames, 0U);
+    EXPECT_EQ(engine->Snapshot().fixedSteps, 0U);
+    EXPECT_EQ(engine->Snapshot().pipelines, 3U);
+    device->SetPendingPipelines(1);
+    Run(*engine, 1);
+    EXPECT_EQ(engine->Snapshot().pipelinesPending, 1U);
+    device->SetPendingPipelines(0);
+    Run(*engine, 1);
+    EXPECT_EQ(engine->State(), EngineState::Running);
+    EXPECT_EQ(application.graphicsReady, 1);
+}
+
+TEST_F(EngineTest, FailsWhenAPipelineCannotBeCompiled) {
+    const auto engine = Make();
+    ASSERT_TRUE(engine->Start().has_value());
+    device->SetPendingPipelines(1);
+    Run(*engine, 1);
+    device->SetState(rhi::DeviceState::Failed);
+    Run(*engine, 1);
+    EXPECT_EQ(engine->State(), EngineState::Failed);
+}
+
 TEST_F(EngineTest, RecoversFromDeviceLossKeepingSimulation) {
     const auto engine = Make();
     ASSERT_TRUE(engine->Start().has_value());

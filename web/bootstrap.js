@@ -193,6 +193,9 @@ async function start() {
       fail(t.lastError || 'Unknown error');
       return;
     }
+    if (t.frames === 0 && t.pipelines > 0) {
+      byId('message').textContent = `Preparing the view: ${t.pipelines - t.pipelinesPending} of ${t.pipelines}`;
+    }
     if (t.frames > 0) {
       byId('message').hidden = true;
       if (diagnostics) renderDiagnostics(t);

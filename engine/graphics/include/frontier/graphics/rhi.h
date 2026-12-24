@@ -170,7 +170,10 @@ public:
                                                     std::span<const std::byte> pixels) = 0;
     [[nodiscard]] virtual Result<TextureSetHandle>
     CreateTextureSet(std::span<const TextureBinding> bindings) = 0;
+    /// Compiles in the background. Do not draw until PendingPipelines is zero. A pipeline that
+    /// cannot be compiled moves the device to Failed.
     [[nodiscard]] virtual Result<PipelineHandle> CreatePipeline(const PipelineDesc& desc) = 0;
+    [[nodiscard]] virtual std::uint32_t PendingPipelines() const noexcept = 0;
     virtual void Destroy(BufferHandle handle) = 0;
     virtual void Destroy(TextureHandle handle) = 0;
     virtual void Destroy(TextureSetHandle handle) = 0;
