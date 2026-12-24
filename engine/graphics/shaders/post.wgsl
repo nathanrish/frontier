@@ -1,7 +1,7 @@
 // Resolves the HDR scene to the screen: upscale, edge smoothing, bloom, tone mapping.
 struct Post {
     texel: vec4f,   // xy one scene texel in UV, z exposure, w saturation
-    glow: vec4f,    // x share of bloom
+    glow: vec4f,    // x share of bloom, y strength of heat shimmer, z horizon in UV, w seconds
 }
 
 @group(0) @binding(0) var<uniform> post: Post;
@@ -39,14 +39,24 @@ fn luma(color: vec3f) -> f32 {
     return sqrt(dot(color, vec3f(0.299, 0.587, 0.114)));
 }
 
+// Hot air near the ground bends the view, most of all just under the horizon.
+fn shimmer(uv: vec2f) -> vec2f {
+    let below = (uv.y - post.glow.z - 0.015) / 0.055;
+    let amount = post.glow.y * exp(-below * below) * 0.0013;
+    let time = post.glow.w;
+    return uv + amount * vec2f(sin(uv.y * 310.0 + time * 7.0) + sin(uv.y * 173.0 + uv.x * 40.0 - time * 5.0),
+                               0.6 * sin(uv.x * 210.0 + time * 6.0));
+}
+
 @fragment
 fn fs_main(in: PostOutput) -> @location(0) vec4f {
     let t = post.texel.xy;
-    let center = mapped(in.uv);
-    let nw = luma(mapped(in.uv + vec2f(-0.5, -0.5) * t));
-    let ne = luma(mapped(in.uv + vec2f(0.5, -0.5) * t));
-    let sw = luma(mapped(in.uv + vec2f(-0.5, 0.5) * t));
-    let se = luma(mapped(in.uv + vec2f(0.5, 0.5) * t));
+    let view = shimmer(in.uv);
+    let center = mapped(view);
+    let nw = luma(mapped(view + vec2f(-0.5, -0.5) * t));
+    let ne = luma(mapped(view + vec2f(0.5, -0.5) * t));
+    let sw = luma(mapped(view + vec2f(-0.5, 0.5) * t));
+    let se = luma(mapped(view + vec2f(0.5, 0.5) * t));
     let low = min(luma(center), min(min(nw, ne), min(sw, se)));
     let high = max(luma(center), max(max(nw, ne), max(sw, se)));
     var color = center;
@@ -56,9 +66,9 @@ fn fs_main(in: PostOutput) -> @location(0) vec4f {
         let reduce = max((nw + ne + sw + se) * 0.03125, 0.0078);
         let scale = 1.0 / (min(abs(direction.x), abs(direction.y)) + reduce);
         direction = clamp(direction * scale, vec2f(-8.0), vec2f(8.0)) * t;
-        let near = 0.5 * (mapped(in.uv - direction / 6.0) + mapped(in.uv + direction / 6.0));
+        let near = 0.5 * (mapped(view - direction / 6.0) + mapped(view + direction / 6.0));
         let wide = near * 0.5
-            + 0.25 * (mapped(in.uv - direction * 0.5) + mapped(in.uv + direction * 0.5));
+            + 0.25 * (mapped(view - direction * 0.5) + mapped(view + direction * 0.5));
         let wide_luma = luma(wide);
         color = select(wide, near, wide_luma < low || wide_luma > high);
     }

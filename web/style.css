@@ -18,6 +18,10 @@ kbd { display: inline-block; min-width: 1.2em; margin: 0 1px; padding: 1px 6px; 
 #crosshair.steady { opacity: 1; }
 #crosshair.hit { background: var(--rust); box-shadow: 0 0 0 5px rgb(217 138 78 / 55%); }
 #hurt { position: fixed; inset: 0; opacity: 0; background: radial-gradient(ellipse at center, transparent 45%, rgb(110 20 10 / 75%)); transition: opacity .25s; }
+#weather { position: fixed; left: 24px; bottom: 22px; padding: 6px 14px; border-radius: 6px; background: rgb(29 23 18 / 62%); font-size: 14px; }
+#weather b { font-variant-numeric: tabular-nums; }
+#strain { position: fixed; inset: 0; opacity: 0; background: radial-gradient(ellipse at center, transparent 50%, rgb(214 120 40 / 55%)); transition: opacity .5s; }
+#strain.cold { background: radial-gradient(ellipse at center, transparent 48%, rgb(205 226 245 / 80%)); }
 #hurt.struck { opacity: 1 !important; transition: none; }
 #compass { position: fixed; top: 18px; left: 50%; width: min(440px, 60vw); height: 26px; transform: translateX(-50%); overflow: hidden; background: linear-gradient(90deg, transparent, rgb(29 23 18 / 60%) 20% 80%, transparent); }
 #compass::after { content: ''; position: absolute; left: 50%; bottom: 0; width: 2px; height: 6px; background: var(--paper); }
@@ -46,4 +50,4 @@ kbd { display: inline-block; min-width: 1.2em; margin: 0 1px; padding: 1px 6px; 
 #title dl div { display: flex; gap: 16px; padding: 3px 0; }
 #title dt { width: 150px; }
 #title dd { margin: 0; }
-@media (prefers-reduced-motion: reduce) { #toast, #hurt, #health i { transition: none; } }
+@media (prefers-reduced-motion: reduce) { #toast, #strain, #hurt, #health i { transition: none; } }

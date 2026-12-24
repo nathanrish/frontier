@@ -285,6 +285,11 @@ MeshData Simple(ModelPart part) {
         builder.SetColor({0.46F, 0.50F, 0.55F});
         builder.Box({0.0F, 0.0F, 0.0F}, {0.006F, 0.55F, 0.006F});
         break;
+    case ModelPart::Bolt: builder.Box({0.0F, 0.0F, 0.0F}, {1.0F, 1.0F, 1.0F}); break;
+    case ModelPart::SnowFlake:
+        builder.SetColor({0.86F, 0.89F, 0.93F});
+        builder.Box({0.0F, 0.0F, 0.0F}, {0.022F, 0.022F, 0.022F});
+        break;
     case ModelPart::Revolver:
         builder.SetColor({0.090F, 0.088F, 0.092F});
         builder.Limb({0.0F, 0.055F, -0.05F}, {0.0F, 0.055F, -0.27F}, 0.013F, 0.011F, 8);

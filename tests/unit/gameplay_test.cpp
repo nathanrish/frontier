@@ -454,7 +454,8 @@ TEST(Ambush, StartsOverWhenThePlayerFalls) {
 }
 
 TEST(Saving, RejectsDamagedText) {
-    const SaveData data{.hour = 13.25,
+    const SaveData data{.day = 6,
+                        .hour = 13.25,
                         .weather = 2,
                         .stage = 2,
                         .mail = 5,
@@ -475,12 +476,20 @@ TEST(Saving, RejectsDamagedText) {
         return text;
     };
     EXPECT_FALSE(Decode("").has_value());
-    EXPECT_FALSE(Decode("frontier-save 2").has_value());
+    EXPECT_FALSE(Decode("frontier-save 3").has_value());
     // Saves from before the ambush still work.
-    std::string old = damaged("frontier-save 2", "frontier-save 1");
-    old.erase(old.find("fate="));
-    EXPECT_TRUE(Decode(old).has_value());
-    EXPECT_FALSE(Decode(damaged("frontier-save 2", "frontier-save 1")).has_value());
+    std::string first = damaged("frontier-save 3", "frontier-save 1");
+    first.erase(first.find("fate="));
+    EXPECT_TRUE(Decode(first).has_value());
+    // And those from before the weather had days.
+    std::string second = damaged("frontier-save 3", "frontier-save 2");
+    second.erase(second.find("day="));
+    EXPECT_TRUE(Decode(second).has_value());
+    EXPECT_FALSE(Decode(damaged("frontier-save 3", "frontier-save 1")).has_value());
+    EXPECT_FALSE(Decode(damaged("frontier-save 3", "frontier-save 2")).has_value());
+    EXPECT_FALSE(Decode(damaged("weather=2", "weather=8")).has_value());
+    EXPECT_FALSE(Decode(damaged("day=6", "day=-1")).has_value());
+    EXPECT_EQ(back->day, 6U);
     EXPECT_FALSE(Decode(damaged("fate=0", "fate=4")).has_value());
     EXPECT_FALSE(Decode(good.substr(0, good.size() / 2)).has_value());
     EXPECT_FALSE(Decode(good + "\nextra=1").has_value());
@@ -501,20 +510,156 @@ TEST(Saving, RejectsDamagedText) {
 TEST(WeatherDirector, ChangesSmoothlyOrStaysFixed) {
     WeatherDirector fixed("storm");
     WeatherDirector changing("auto");
-    std::array<bool, 5> seen{};
+    const Clock clock;
+    std::array<bool, kWeatherPresets> seen{};
     for (int i = 0; i < 60 * 60 * 90; ++i) {
         const float before = changing.Current().rain;
-        changing.Step(1.0F / 60.0F);
+        changing.Step(1.0F / 60.0F, clock);
         ASSERT_LT(std::abs(changing.Current().rain - before), 0.01F);
         seen[changing.Preset()] = true;
     }
-    EXPECT_EQ(std::ranges::count(seen, true), 5);
+    // A mild place at noon: the five ordinary kinds, and no blizzard.
+    EXPECT_GE(std::ranges::count(seen, true), 5);
+    EXPECT_FALSE(seen.back());
     for (int i = 0; i < 60 * 60; ++i) {
         fixed.Step(1.0F / 60.0F);
     }
     EXPECT_EQ(fixed.Name(), "storm");
     EXPECT_GT(fixed.Thunderclaps(), 1U);
     EXPECT_GT(fixed.Wetness(), 0.9F);
+}
+
+TEST(Climate, PlaceAndTimeDecideTheTemperature) {
+    const Clock noon{.day = 0, .hour = 14.0};
+    const Clock night{.day = 0, .hour = 3.0};
+    const Place town;
+    const Place peak{.height = 330.0F};
+    const Place desert{.height = 20.0F, .aridity = 1.0F};
+    EXPECT_NEAR(Temperature(noon, {}, town), 23.0F, 3.0F);
+    EXPECT_LT(Temperature(noon, {}, peak), 0.0F);
+    EXPECT_GT(Temperature(noon, {}, desert), Temperature(noon, {}, town) + 3.0F);
+    EXPECT_LT(Temperature(night, {}, desert), Temperature(night, {}, town));
+    const Weather heat = WeatherPresets()[5].weather;
+    const Weather blizzard = WeatherPresets()[7].weather;
+    EXPECT_GT(Temperature(noon, heat, desert), 38.0F);
+    EXPECT_LT(Temperature(noon, blizzard, town), 0.0F);
+    // No jump from one day to the next.
+    EXPECT_NEAR(Temperature({0, 23.999}, {}, town), Temperature({1, 0.0}, {}, town), 0.05F);
+
+    float hottest = -100.0F;
+    float coldest = 100.0F;
+    for (std::uint32_t day = 0; day < 40; ++day) {
+        const float temperature = Temperature({day, 14.0}, {}, town);
+        hottest = std::max(hottest, temperature);
+        coldest = std::min(coldest, temperature);
+    }
+    EXPECT_GT(hottest - coldest, 8.0F);
+}
+
+TEST(Climate, WeatherSuitsThePlace) {
+    const auto share = [](const Clock& clock, const Place& place, std::size_t kind) {
+        const auto chances = WeatherChances(clock, place);
+        float sum = 0.0F;
+        for (const float chance : chances) {
+            EXPECT_GE(chance, 0.0F);
+            sum += chance;
+        }
+        return chances[kind] / sum;
+    };
+    const Clock noon{.day = 0, .hour = 13.0};
+    const Place desert{.height = 20.0F, .aridity = 1.0F};
+    const Place peak{.height = 330.0F};
+    EXPECT_GT(share(noon, desert, 6), 4.0F * share(noon, {}, 6)); // Dust.
+    EXPECT_GT(share(noon, desert, 5), share(noon, {}, 5));        // Heat.
+    EXPECT_GT(share(noon, peak, 7), 0.25F);                       // Blizzards.
+    EXPECT_FLOAT_EQ(share(noon, {}, 7), 0.0F);
+    EXPECT_FLOAT_EQ(share({0, 2.0}, desert, 5), 0.0F);
+}
+
+TEST(Climate, SnowSettlesFromTheMountainsDownAndMelts) {
+    WeatherDirector blizzard("blizzard");
+    WeatherDirector clear("clear");
+    const Clock noon{.day = 0, .hour = 12.0};
+    clear.Step(1.0F / 60.0F, noon);
+    const float usual = clear.SnowLine();
+    EXPECT_GT(usual, 150.0F); // Only the mountains are white.
+    EXPECT_LT(usual, 330.0F);
+    blizzard.Step(1.0F / 60.0F, noon);
+    EXPECT_FLOAT_EQ(SnowCover(blizzard.SnowLine(), TerrainField::kTownHeight + 25.0F), 1.0F);
+    EXPECT_LT(blizzard.Wetness(), 0.1F); // Snow does not soak the ground as rain does.
+
+    // Once the player picks other weather, the snow draws back up.
+    const auto run = [&](float seconds) {
+        for (int i = 0; i < static_cast<int>(seconds * 60.0F); ++i) {
+            blizzard.Step(1.0F / 60.0F, noon);
+        }
+    };
+    blizzard.Advance();
+    EXPECT_EQ(blizzard.Name(), "clear");
+    run(60.0F);
+    const float melting = blizzard.SnowLine();
+    run(60.0F);
+    EXPECT_GT(blizzard.SnowLine(), melting + 10.0F);
+}
+
+TEST(Climate, HeatAndColdWearPeopleDown) {
+    const auto after = [](float temperature, float wind, float fire, bool wading) {
+        Exposure exposure;
+        for (int i = 0; i < 60 * 150; ++i) {
+            exposure.Step(temperature, wind, fire, wading, 1.0F / 60.0F);
+        }
+        return exposure.Strain();
+    };
+    EXPECT_FLOAT_EQ(after(20.0F, 0.3F, 0.0F, false), 0.0F);
+    EXPECT_GT(after(44.0F, 0.1F, 0.0F, false), 0.9F);
+    EXPECT_FLOAT_EQ(after(44.0F, 0.1F, 0.0F, true), 0.0F); // The river cools.
+    EXPECT_GT(after(-12.0F, 1.3F, 0.0F, false), 0.9F);
+    EXPECT_FLOAT_EQ(after(-12.0F, 1.3F, 1.0F, false), 0.0F); // A fire warms.
+}
+
+TEST(Game, GalesRollLooseThingsAndDriveThePlayer) {
+    RuntimeConfig config = Session::MakeConfig();
+    const auto travelled = [&](const std::string& weather) {
+        config.weather = weather;
+        Session session(config);
+        EXPECT_TRUE(session.Settle());
+        const auto crates = [&] {
+            std::vector<Vec3> places;
+            for (const Thing& thing : session.game.Fight().Loose().Things()) {
+                places.push_back(thing.current.position);
+            }
+            return places;
+        };
+        const std::vector<Vec3> before = crates();
+        session.Run(25.0);
+        const std::vector<Vec3> after = crates();
+        float most = 0.0F;
+        for (std::size_t i = 0; i < std::min(before.size(), after.size()); ++i) {
+            most = std::max(most, glm::distance(before[i], after[i]));
+        }
+        return most;
+    };
+    EXPECT_LT(travelled("clear"), 0.5F);
+    EXPECT_GT(travelled("dust"), 3.0F);
+}
+
+TEST(Game, ThePlayerCanChangeTheWeather) {
+    Session session;
+    ASSERT_TRUE(session.Settle());
+    EXPECT_EQ(session.Raw("weather"), "\"clear");
+    session.Tap(Key::T);
+    EXPECT_EQ(session.Raw("weather"), "\"cloudy");
+    EXPECT_EQ(session.Value("weatherChanges"), 1.0);
+}
+
+TEST(Game, LightningStrikesInAStorm) {
+    RuntimeConfig config = Session::MakeConfig();
+    config.weather = "storm";
+    Session session(config);
+    ASSERT_TRUE(session.Settle());
+    session.game.PlacePlayer(-300.0F, 200.0F);
+    ASSERT_TRUE(session.Settle());
+    EXPECT_TRUE(session.RunUntil(150.0, [&] { return session.game.Fight().Loose().Blasts() > 0; }));
 }
 
 TEST(Creatures, DeerFleeAndTownsfolkGoHomeAtNight) {

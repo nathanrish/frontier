@@ -18,6 +18,7 @@ enum class Key : std::uint8_t {
     G,
     H,
     R,
+    T,
     Space,
     Shift,
     Up,

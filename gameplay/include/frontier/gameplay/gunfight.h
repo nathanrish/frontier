@@ -42,6 +42,9 @@ public:
     explicit Gunfight(std::shared_ptr<const TerrainField> field)
         : site_(BuildAmbush(*field)), gang_(std::move(field)) {}
 
+    /// Lightning hits the ground.
+    void Strike(PhysicsWorld& physics, const Vec3& at) { wreckage_.Strike(physics, at, effects_); }
+    [[nodiscard]] Effects& Sights() noexcept { return effects_; }
     [[nodiscard]] Wreckage& Loose() noexcept { return wreckage_; }
     [[nodiscard]] const Wreckage& Loose() const noexcept { return wreckage_; }
     [[nodiscard]] const Gang& Outlaws() const noexcept { return gang_; }

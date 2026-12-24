@@ -57,6 +57,10 @@ public:
     bool Shoot(PhysicsWorld& physics, BodyHandle body, const Vec3& at, const Vec3& direction,
                Effects& effects);
     void Explode(PhysicsWorld& physics, const Vec3& center, Effects& effects);
+    /// Lightning: throws and breaks things as an explosion does.
+    void Strike(PhysicsWorld& physics, const Vec3& at, Effects& effects);
+    /// A gale pushes and rolls whatever stands loose. Metres a second along x and z.
+    void Blow(PhysicsWorld& physics, const Vec2& wind, float seconds) const;
     /// Removes everything `unwanted` picks.
     void Clear(PhysicsWorld& physics, const std::function<bool(const Thing&)>& unwanted);
 
@@ -71,6 +75,7 @@ public:
     void Draw(DrawList& list, float alpha) const;
 
 private:
+    void Burst(PhysicsWorld& physics, const Vec3& center);
     void MakeBody(PhysicsWorld& physics, Thing& thing) const;
     void Break(PhysicsWorld& physics, Thing& thing, Effects& effects);
     void Collapse(PhysicsWorld& physics, std::uint32_t structure);

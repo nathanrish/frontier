@@ -18,6 +18,7 @@ namespace frontier {
 struct Presence {
     Vec3 position{0.0F};
     float noise{0.0F}; ///< 0 standing still, 1 on foot, 2 galloping.
+    bool foulWeather{false}; ///< Bad enough for people to go indoors.
 };
 
 enum class AnimalKind : std::uint8_t { Stag, Doe, Rabbit };
@@ -77,8 +78,9 @@ public:
     [[nodiscard]] std::optional<Entity> PersonNear(const Vec3& position, float reach) const;
     [[nodiscard]] bool IsMarshal(Entity entity) const;
     [[nodiscard]] Vec3 PositionOf(Entity entity) const;
-    /// Turns the person to the listener and returns something to say.
-    std::string_view Greet(Entity entity, const Vec3& listener, double hour, bool raining);
+    /// Turns the person to the listener and returns something to say. Now and then that is the
+    /// remark, when there is one.
+    std::string_view Greet(Entity entity, const Vec3& listener, double hour, std::string_view remark);
     void Hold(Entity entity, const Vec3& listener, float seconds);
     /// Visible people near a position, as obstacles.
     void CollectObstacles(const Vec3& near, std::vector<Obstacle>& out) const;
