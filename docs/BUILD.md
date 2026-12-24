@@ -70,7 +70,7 @@ npx playwright install firefox
 npx playwright test
 ```
 
-This drives the installed Google Chrome and Playwright's Firefox against `build/wasm-release/dist`. Firefox opens a real window, because it has no WebGPU adapter in headless mode. Set `FRONTIER_DIST` to test another build.
+This drives the installed Google Chrome and Playwright's Firefox against `build/wasm-release/dist`. Firefox opens a real window, because it has no WebGPU adapter in headless mode. Leave that window open: Firefox nearly stops drawing while it is minimised, and tests then time out. Set `FRONTIER_DIST` to test another build.
 
 `FRONTIER_SOFTWARE_GPU=1` runs the tests in Chrome without a GPU, as CI does.
 

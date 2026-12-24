@@ -8,6 +8,17 @@ export const frames = (count) => (software ? Math.ceil(count / 20) : count);
 
 export const telemetry = (page) => page.evaluate(() => globalThis.frontier.telemetry());
 
+/** Firefox stops drawing in a minimised window, but tells its test pages that they are visible. */
+async function browserPace(page) {
+  const count = await page.evaluate(() => new Promise((resolve) => {
+    let calls = 0;
+    const tick = () => { calls += 1; requestAnimationFrame(tick); };
+    requestAnimationFrame(tick);
+    setTimeout(() => resolve(calls), 3000);
+  }));
+  return `The browser offered ${count} frames in 3 s.${count < 10 && !software ? ' Was its window minimised?' : ''}`;
+}
+
 /**
  * A timeout shows how far the page got, and whether it was hidden, since browsers stop drawing
  * hidden pages. `logs` are the page's own messages, if the caller has them.
@@ -26,7 +37,7 @@ export async function waitForFrames(page, count, logs = [], options = {}) {
       return last.drawn;
     }, options).toBeGreaterThanOrEqual(count);
   } catch (error) {
-    throw new Error(`${count} frames were not drawn in time: ${JSON.stringify(last)}\n${logs.join('\n')}`, { cause: error });
+    throw new Error(`${count} frames were not drawn in time: ${JSON.stringify(last)}\n${await browserPace(page)}\n${logs.join('\n')}`, { cause: error });
   }
 }
 
@@ -42,7 +53,7 @@ export async function settle(page, logs = []) {
     }).toBe(true);
   } catch (error) {
     const lines = seen.map(({ at, ...rest }) => `${at - seen[0].at} ms  ${JSON.stringify(rest)}`);
-    throw new Error(`The surroundings did not load in time:\n${[...lines, ...logs].join('\n')}`, { cause: error });
+    throw new Error(`The surroundings did not load in time:\n${await browserPace(page)}\n${[...lines, ...logs].join('\n')}`, { cause: error });
   }
 }
 
