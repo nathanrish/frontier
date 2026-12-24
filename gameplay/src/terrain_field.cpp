@@ -62,8 +62,24 @@ float MountainHeight(float x, float z) {
     if (amount <= 0.0F) {
         return 0.0F;
     }
-    const float ridge = 1.0F - std::abs(FractalNoise(x / 480.0F, z / 480.0F, 5, 7));
-    return amount * (70.0F + (330.0F * ridge * ridge));
+    // Sharp crests, each octave strongest along the crests of the one before, as erosion leaves
+    // them. Bending the coordinates first stops the ranges from running straight.
+    float px = (x + (90.0F * Noise(x / 420.0F, z / 420.0F, 81))) / 520.0F;
+    float pz = (z + (90.0F * Noise(x / 420.0F, z / 420.0F, 82))) / 520.0F;
+    float sum = 0.0F;
+    float strength = 0.62F;
+    float carry = 1.0F;
+    for (std::uint32_t octave = 0; octave < 5; ++octave) {
+        const float crest = 1.0F - std::min(std::abs(Noise(px, pz, 7 + octave)) * 1.25F, 1.0F);
+        const float sharp = crest * crest * carry;
+        sum += sharp * strength;
+        carry = std::clamp(sharp * 1.6F, 0.0F, 1.0F);
+        strength *= 0.48F;
+        const float rotated = (1.6F * px) + (1.2F * pz);
+        pz = (-1.2F * px) + (1.6F * pz);
+        px = rotated;
+    }
+    return amount * (55.0F + (400.0F * sum));
 }
 
 float MesaHeight(float x, float z) {

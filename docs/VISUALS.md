@@ -14,14 +14,18 @@ Step 1 in Firefox. "Before" is the end of step 0:
 ![Town and prairie](evidence/visuals/scans-town-and-prairie.jpg)
 ![Canyon and woodland](evidence/visuals/scans-canyon-and-woodland.jpg)
 
-Surfaces now look real up close, but shapes do not. People look like mannequins, oak crowns are too round, distant trees are still simple shapes, and cacti, the horse and far mountains have no scans.
+Since then the mountains have sharp ridges, bare rock, and snow only where it can lie, and oaks have uneven crowns on visible branches. Both are made in code:
+
+![Mountains and oaks](evidence/visuals/mountains-and-oaks.jpg)
+
+People still look like mannequins, distant trees are still simple shapes, and the cacti and the horse have no scans.
 
 ## Ranked plan
 
 | Rank | Step | Why here | Main cost |
 | --- | --- | --- | --- |
 | 2 | People: realistic bodies, clothes and recorded movement | The mannequins are the first thing a viewer notices | Model loading. Skinned meshes and animation blending are done ([ADR-026](adr/026-skeletons-and-skinning.md)) |
-| 3 | Better trees: natural crown shapes, and images of trees for the distance | Leaves are real now, but outlines are not | Modelling time; most library trees are far too heavy |
+| 3 | Better trees: images of trees for the distance, and more than one shape of each | Oak crowns are done, but every oak is the same tree | Modelling time; most library trees are far too heavy |
 | 4 | Lighting from a photographed sky, and temporal anti-aliasing | Ties scanned surfaces together and stops shimmer | Graphics time |
 | 5 | Horse with a real gait | On screen for most of the game | Finding one that is both free and good |
 | 6 | Town buildings rebuilt with modelled trim, doors and interiors behind glass | Flat boxes show once the wood looks real | Modelling time |

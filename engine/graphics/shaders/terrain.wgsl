@@ -90,6 +90,42 @@ fn scan_ground(p: vec3f, normal: vec3f, px: vec3f, py: vec3f, turf: f32, rock: f
     return Ground(sum.tone / total, sum.color / total, sum.slope / total, sum.roughness / total);
 }
 
+// Gullies and spurs too small for the mesh, as a height in metres.
+fn crags(p: vec2f) -> f32 {
+    var sum = 0.0;
+    var size = 30.0;
+    var q = p / 110.0;
+    for (var i = 0; i < 4; i++) {
+        let crest = 1.0 - abs(2.0 * value_noise(q) - 1.0);
+        sum += crest * crest * size;
+        size *= 0.45;
+        q = mat2x2f(1.8, 1.3, -1.3, 1.8) * q + 11.0;
+    }
+    return sum;
+}
+
+// The mountains that ring the map, which are only ever seen from afar: bare rock, with snow where
+// it can lie and dark forest on the lower slopes.
+fn mountain(p: vec3f, normal: vec3f, near_color: vec3f, amount: f32, s: ptr<function, Surface>) {
+    let step = max(3.0, length(p - frame.camera_time.xyz) * 0.004);
+    let here = crags(p.xz);
+    let slope = vec2f(crags(p.xz + vec2f(step, 0.0)) - here, crags(p.xz + vec2f(0.0, step)) - here) / step;
+    let rough = normalize(normal - vec3f(slope.x, 0.0, slope.y) * 0.9 * amount);
+    let patches = value_noise(p.xz * 0.021 + 7.0);
+    let grain = value_noise(vec2f(p.x + p.z, p.y * 2.3) * 0.055);
+    let stone = mix(vec3f(0.135, 0.118, 0.105), vec3f(0.300, 0.255, 0.215), 0.55 * grain + 0.45 * patches);
+    let rocky = mix(stone, near_color, 0.22);
+    let low = 1.0 - smoothstep(95.0, 185.0, p.y + 60.0 * (patches - 0.5) + here * 0.5);
+    let green = near_color.g / max(near_color.r, 0.001);
+    let wooded = low * smoothstep(0.62, 0.80, rough.y) * smoothstep(0.62, 0.85, green);
+    var color = mix(rocky, vec3f(0.060, 0.072, 0.034) * (0.7 + 0.6 * grain), wooded * 0.85);
+    let line = 225.0 + 70.0 * (patches - 0.5);
+    let snow = smoothstep(line, line + 60.0, p.y) * smoothstep(0.60, 0.74, rough.y + 0.10 * (grain - 0.5));
+    color = mix(color, vec3f(0.74, 0.78, 0.84), snow);
+    (*s).albedo = mix((*s).albedo, color, amount);
+    (*s).normal = normalize(mix((*s).normal, rough, amount));
+}
+
 fn surface(in: TerrainVertex) -> vec4f {
     let world_x = dpdx(in.world);
     let world_y = dpdy(in.world);
@@ -124,7 +160,9 @@ fn surface(in: TerrainVertex) -> vec4f {
     let layers = in.world.y * 1.1 + broad * 5.0;
     let strata = 0.84 + 0.12 * sin(layers) + 0.08 * sin(layers * 3.7 + patches * 4.0);
     let strata_fade = 1.0 - smoothstep(150.0, 700.0, length(in.world - frame.camera_time.xyz));
-    tone *= mix(1.0, strata, rock * strata_fade);
+    // From afar only the thick bands show.
+    let bands = 0.86 + 0.16 * sin(in.world.y * 0.33 + broad * 3.0) + 0.10 * (patches - 0.5);
+    tone *= mix(1.0, mix(bands, strata, strata_fade), rock);
     height += detail * rock * 0.07 * sin(layers * 3.7 + patches * 4.0);
     var s: Surface;
     s.normal = relief(normal, in.world, height);
@@ -146,6 +184,11 @@ fn surface(in: TerrainVertex) -> vec4f {
         }
     }
     s.translucency = 0.0;
+    let edge = max(abs(in.world.x), abs(in.world.z));
+    let highland = smoothstep(1300.0, 1560.0, edge) * smoothstep(35.0, 75.0, in.world.y);
+    if (highland > 0.0) {
+        mountain(in.world, normal, in.color.rgb, highland, &s);
+    }
     return vec4f(apply_fog(shade(s, in.world), in.world), 1.0);
 }
 

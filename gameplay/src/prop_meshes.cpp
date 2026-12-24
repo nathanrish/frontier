@@ -138,6 +138,24 @@ MeshData Pine(int tiers, int sides, bool boughs) {
     return mesh;
 }
 
+/// A mass of leaves at the end of an oak's branch.
+struct Clump {
+    Vec3 center;
+    Vec3 radii;
+    float shade;
+};
+/// Wide and uneven, with gaps between the masses. Every level of detail uses the same ones, so a
+/// tree keeps its outline when it changes.
+constexpr std::array kOakClumps{Clump{{2.9F, 4.3F, 0.5F}, {1.25F, 0.75F, 1.20F}, 0.90F},
+                                Clump{{1.5F, 4.9F, -1.9F}, {1.30F, 0.80F, 1.15F}, 0.95F},
+                                Clump{{-1.1F, 4.5F, -2.3F}, {1.15F, 0.70F, 1.10F}, 0.88F},
+                                Clump{{-2.8F, 5.0F, -0.4F}, {1.30F, 0.85F, 1.30F}, 1.00F},
+                                Clump{{-1.7F, 4.6F, 1.9F}, {1.20F, 0.75F, 1.10F}, 0.92F},
+                                Clump{{1.0F, 5.2F, 2.2F}, {1.35F, 0.85F, 1.15F}, 1.00F},
+                                Clump{{1.6F, 6.3F, 0.2F}, {1.35F, 0.90F, 1.30F}, 1.08F},
+                                Clump{{-0.9F, 6.6F, -0.8F}, {1.40F, 0.90F, 1.30F}, 1.12F},
+                                Clump{{0.2F, 7.5F, 0.5F}, {1.15F, 0.75F, 1.10F}, 1.18F}};
+
 MeshData Oak(int detail) {
     MeshBuilder builder;
     builder.SetColor(kBark);
@@ -171,9 +189,10 @@ MeshData Oak(int detail) {
         crown({0.1F, 5.7F, 1.2F}, {1.9F, 1.5F, 1.8F}, 3);
         crown({0.2F, 6.6F, -0.2F}, {1.9F, 1.3F, 1.9F}, 4);
     } else {
-        crown({1.5F, 5.0F, 0.5F}, {2.1F, 1.6F, 2.0F}, 5);
-        crown({-1.3F, 5.2F, -0.4F}, {2.2F, 1.7F, 2.1F}, 2);
-        crown({0.2F, 6.2F, 0.2F}, {2.1F, 1.6F, 2.1F}, 4);
+        std::uint64_t seed = 1;
+        for (const Clump& clump : kOakClumps) {
+            crown(clump.center, clump.radii * 1.12F, seed++);
+        }
     }
     return mesh;
 }
@@ -306,27 +325,23 @@ MeshData CardOak(bool full) {
     builder.SetSurface(SurfaceKind::Bark);
     const Vec3 fork{0.1F, 2.5F, 0.0F};
     builder.Limb({0.0F, -0.4F, 0.0F}, fork, 0.40F, 0.27F, full ? 9 : 5);
-    for (const Vec3& end : {Vec3{1.7F, 5.0F, 0.5F}, Vec3{-1.5F, 5.2F, -0.7F},
-                            Vec3{0.1F, 5.8F, 1.2F}, Vec3{0.2F, 6.6F, -0.3F}}) {
-        builder.Limb(fork, end, 0.19F, 0.05F, full ? 6 : 3);
+    for (const Clump& clump : kOakClumps) {
+        // Branches leave the trunk at different heights and reach into their leaves.
+        const Vec3 start = glm::mix(Vec3{0.0F, 1.9F, 0.0F}, fork, (clump.center.y - 4.0F) / 3.5F);
+        const Vec3 knee = glm::mix(start, clump.center, 0.5F) + Vec3{0.0F, -0.35F, 0.0F};
+        builder.Limb(start, knee, 0.17F, 0.10F, full ? 6 : 3);
+        builder.Limb(knee, clump.center, 0.10F, 0.03F, full ? 5 : 3);
     }
     MeshData mesh = builder.Take();
     SmoothNormals(mesh);
-    struct Crown {
-        Vec3 center;
-        Vec3 radii;
-        float shade;
-    };
     Random random(83);
-    for (const Crown& crown : {Crown{{2.0F, 4.7F, 0.6F}, {1.7F, 1.1F, 1.6F}, 0.95F},
-                               Crown{{-1.9F, 5.2F, -0.9F}, {1.8F, 1.2F, 1.7F}, 1.05F},
-                               Crown{{0.0F, 5.9F, 1.7F}, {1.7F, 1.2F, 1.5F}, 1.15F},
-                               Crown{{0.4F, 7.0F, -0.5F}, {1.6F, 1.1F, 1.6F}, 1.0F}}) {
+    for (const Clump& clump : kOakClumps) {
         builder.SetSurface(SurfaceKind::LeafCard);
-        LeafCards(builder, random, crown.center, crown.radii, kOakLeaves * crown.shade,
-                  full ? 84 : 42, full ? 1.45F : 1.85F, 0.14F, false, full);
+        LeafCards(builder, random, clump.center, clump.radii, kOakLeaves * clump.shade,
+                  full ? 38 : 19, full ? 1.30F : 1.65F, 0.14F, false, full);
         MeshData part = builder.Take();
-        RoundNormals(part, 0, crown.center - Vec3{0.0F, 1.0F, 0.0F}, 0.75F);
+        // Lit partly as one crown, partly as separate masses.
+        RoundNormals(part, 0, glm::mix(clump.center, Vec3{0.0F, 4.6F, 0.0F}, 0.35F), 0.72F);
         Append(mesh, part);
     }
     return mesh;
