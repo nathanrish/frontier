@@ -8,6 +8,7 @@
 
 #include <array>
 #include <memory>
+#include <span>
 #include <vector>
 
 namespace frontier {
@@ -20,6 +21,8 @@ public:
 
     [[nodiscard]] Result<void> OnGraphicsReady(Renderer& renderer);
     void OnGraphicsLost() noexcept;
+    /// Swaps in the meshes that need scanned images. Call once the renderer has them.
+    [[nodiscard]] Result<void> UseScans(Renderer& renderer, std::span<const MeshData> models);
     [[nodiscard]] Result<void> Stream(Vec3 focus, Renderer& renderer, JobSystem& jobs,
                                       const QualitySettings& quality);
     void Extract(RenderScene& scene) const;
@@ -32,10 +35,21 @@ public:
     [[nodiscard]] Status GetStatus() const;
 
 private:
+    /// Neighbouring props that share a level of detail.
+    struct PropBlock {
+        std::uint32_t first{0};
+        std::uint32_t count{0};
+        Bounds bounds;
+    };
+    /// One kind of prop in a chunk, ordered by block.
+    struct PropGroup {
+        std::vector<Instance> instances;
+        std::vector<PropBlock> blocks;
+    };
     struct ChunkData {
         MeshData terrain;
         Bounds bounds;
-        std::array<std::vector<Instance>, kPropKinds> props;
+        std::array<PropGroup, kPropKinds> props;
     };
     struct PropBatch {
         InstancesHandle instances;
@@ -45,6 +59,7 @@ private:
         MeshHandle terrain;
         Bounds bounds;
         std::array<PropBatch, kPropKinds> props;
+        std::array<std::vector<PropBlock>, kPropKinds> blocks;
     };
     struct GrassData {
         std::vector<Instance> instances;
@@ -57,12 +72,17 @@ private:
     struct PropHandles {
         MeshHandle nearby;
         MeshHandle distant;
+        MeshHandle middle;
     };
+
+    [[nodiscard]] static PropGroup GroupProps(CellCoord coord, std::vector<Instance> instances);
+    void ExtractProps(const Chunk& chunk, float distance, RenderScene& scene) const;
 
     std::shared_ptr<const TerrainField> field_;
     MeshData farMesh_;
     CellStreamer<ChunkData, Chunk> chunks_;
     CellStreamer<GrassData, GrassCell> grass_;
+    bool scanned_{false};
     std::array<PropHandles, kPropKinds> props_{};
     MeshHandle grassMesh_;
     MeshHandle farTerrain_;

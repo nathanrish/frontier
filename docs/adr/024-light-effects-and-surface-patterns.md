@@ -18,4 +18,4 @@ The first version lit bare, flat-coloured shapes. Nothing sat firmly on the grou
 
 - At high quality and 1280 x 720 on the development laptop, graphics time is typically 5 to 11 ms a frame, up from 3 to 7 ms. Occasional readings reach 15 to 26 ms.
 - Patterns fade with distance because computed detail has no mipmaps and would shimmer.
-- Patterns are a stopgap. Photorealism needs scanned materials, which this renderer cannot load yet. See [VISUALS.md](../VISUALS.md).
+- Patterns are a stopgap. [ADR-025](025-scanned-materials-and-models.md) adds scanned materials; the patterns remain for surfaces without a scan and while the scans load.

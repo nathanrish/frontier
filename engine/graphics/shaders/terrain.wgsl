@@ -39,12 +39,66 @@ fn pebbles(p: vec2f) -> vec2f {
     return vec2f(dome, dome);
 }
 
+struct Ground {
+    tone: vec3f,
+    color: vec3f,
+    slope: vec3f,
+    roughness: f32,
+}
+
+fn add_scan(sum: ptr<function, Ground>, layer: u32, weight: f32, uv: vec2f, dx: vec2f, dy: vec2f,
+            u_axis: vec3f, v_axis: vec3f) {
+    if (weight < 0.02) {
+        return;
+    }
+    let scan = read_scan(layer, uv, dx, dy, u_axis, v_axis);
+    // The same image again, much larger and turned, hides the repeats.
+    let turn = mat2x2f(0.17, 0.11, -0.11, 0.17);
+    let wide = scan_tone(layer, turn * uv, turn * dx, turn * dy);
+    (*sum).tone += scan.tone * mix(vec3f(1.0), wide, 0.5) * weight;
+    (*sum).color += scan_mean(layer) * weight;
+    (*sum).slope += scan.slope * weight;
+    (*sum).roughness += scan.roughness * weight;
+}
+
+// Turf, rock and lushness are fractions. Patches is noise that decides between dirt and sand.
+fn scan_ground(p: vec3f, normal: vec3f, px: vec3f, py: vec3f, turf: f32, rock: f32, lush: f32,
+               patches: f32) -> Ground {
+    var sum: Ground;
+    let bare = (1.0 - turf) * (1.0 - rock);
+    let sandy = 0.25 + 0.75 * smoothstep(0.15, 0.80, patches);
+    let x = vec3f(1.0, 0.0, 0.0);
+    let y = vec3f(0.0, 1.0, 0.0);
+    let z = vec3f(0.0, 0.0, 1.0);
+    let uv = p.xz * 0.42;
+    let dx = px.xz * 0.42;
+    let dy = py.xz * 0.42;
+    add_scan(&sum, SCAN_GRASSLAND, turf * (1.0 - lush), uv, dx, dy, x, z);
+    add_scan(&sum, SCAN_WOODLAND, turf * lush, uv, dx, dy, x, z);
+    add_scan(&sum, SCAN_DIRT, bare * (1.0 - sandy), uv, dx, dy, x, z);
+    add_scan(&sum, SCAN_SAND, bare * sandy, uv, dx, dy, x, z);
+    // Rock is laid on from three sides, or it would smear down cliffs.
+    if (rock > 0.02) {
+        var side = pow(abs(normal), vec3f(6.0));
+        side *= rock / (side.x + side.y + side.z);
+        let scale = 0.24;
+        add_scan(&sum, SCAN_ROCK, side.y, p.xz * scale, px.xz * scale, py.xz * scale, x, z);
+        add_scan(&sum, SCAN_ROCK, side.x, -p.zy * scale, -px.zy * scale, -py.zy * scale, -z, -y);
+        add_scan(&sum, SCAN_ROCK, side.z, -p.xy * scale, -px.xy * scale, -py.xy * scale, -x, -y);
+    }
+    let total = max(turf + bare + rock, 0.05);
+    return Ground(sum.tone / total, sum.color / total, sum.slope / total, sum.roughness / total);
+}
+
 fn surface(in: TerrainVertex) -> vec4f {
+    let world_x = dpdx(in.world);
+    let world_y = dpdy(in.world);
     let normal = normalize(in.normal);
     let rock = in.color.a;
     // Grassy ground is about as green as it is red; sand and dirt are much redder.
     let turf = smoothstep(0.72, 0.84, in.color.g / max(in.color.r, 0.001)) * (1.0 - rock);
-    let detail = detail_at(in.world);
+    // Scans replace the computed detail.
+    let detail = select(detail_at(in.world), 0.0, frame.surfaces.x > 0.0);
     // Two scales of variation keep large slopes from looking flat. Alpha marks bare rock.
     let broad = value_noise(in.world.xz * 0.07);
     let patches = value_noise(in.world.xz * 0.41 + broad * 3.0);
@@ -77,6 +131,20 @@ fn surface(in: TerrainVertex) -> vec4f {
     s.albedo = mix(in.color.rgb * tone, vec3f(0.30, 0.27, 0.235) * (0.6 + 0.6 * broad), smoothstep(0.05, 0.4, stones) * 0.7);
     s.roughness = 0.92;
     s.reflectance = 0.035;
+    if (frame.surfaces.x > 0.0) {
+        // Images blur by themselves with distance, so they reach further than computed patterns.
+        let reach = frame.wind.z * 3.0;
+        let near = 1.0 - smoothstep(reach * 0.4, max(reach, 1.0), length(in.world - frame.camera_time.xyz));
+        if (near > 0.0) {
+            let ground = scan_ground(in.world, normal, world_x, world_y, turf, rock,
+                                     smoothstep(0.86, 1.02, in.color.g / max(in.color.r, 0.001)), patches);
+            let variety = 0.80 + 0.22 * broad + 0.14 * patches;
+            let photo = mix(in.color.rgb, ground.color, 0.35) * ground.tone * variety * mix(1.0, strata, rock * 0.6);
+            s.albedo = mix(s.albedo, photo, near);
+            s.normal = normalize(normal + ground.slope * near);
+            s.roughness = mix(s.roughness, ground.roughness, near);
+        }
+    }
     s.translucency = 0.0;
     return vec4f(apply_fog(shade(s, in.world), in.world), 1.0);
 }

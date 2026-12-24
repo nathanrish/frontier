@@ -1,8 +1,10 @@
 #include "frontier/graphics/mesh.h"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <cstring>
 #include <map>
 #include <numbers>
 #include <utility>
@@ -31,6 +33,64 @@ std::uint32_t PackNormal(const Vec3& normal, SurfaceKind kind) {
 
 std::uint32_t PackColor(const Vec3& color, float alpha) {
     return Byte(color.r) | (Byte(color.g) << 8U) | (Byte(color.b) << 16U) | (Byte(alpha) << 24U);
+}
+
+std::uint32_t PackUv(const Vec2& uv) {
+    const auto half = [](float value) {
+        return static_cast<std::uint32_t>(std::lround(std::clamp(value, 0.0F, 1.0F) * 65535.0F));
+    };
+    return half(uv.x) | (half(uv.y) << 16U);
+}
+
+Result<std::vector<MeshData>> ParseModels(std::span<const std::byte> file) {
+    /// Position, normal, texture coordinates. Colour is not stored.
+    struct PackedVertex {
+        Vec3 position;
+        std::uint32_t normal;
+        std::uint32_t uv;
+    };
+    static_assert(sizeof(PackedVertex) == 20);
+    const auto bad = [] {
+        return std::unexpected(Error{.code = ErrorCode::InvalidArgument,
+                                     .subsystem = "graphics",
+                                     .message = "model file is damaged",
+                                     .recoverability = Recoverability::Recoverable,
+                                     .resource = {},
+                                     .context = {}});
+    };
+    const auto take = [&file](void* target, std::size_t size) {
+        if (file.size() < size) {
+            return false;
+        }
+        std::memcpy(target, file.data(), size);
+        file = file.subspan(size);
+        return true;
+    };
+    std::vector<MeshData> models;
+    while (!file.empty()) {
+        std::array<std::uint32_t, 2> counts{};
+        if (!take(counts.data(), sizeof(counts)) ||
+            counts[0] > file.size() / sizeof(PackedVertex) ||
+            counts[1] > file.size() / sizeof(std::uint32_t) || counts[1] % 3 != 0) {
+            return bad();
+        }
+        MeshData mesh;
+        mesh.vertices.reserve(counts[0]);
+        for (std::uint32_t i = 0; i < counts[0]; ++i) {
+            PackedVertex vertex{};
+            if (!take(&vertex, sizeof(vertex))) {
+                return bad();
+            }
+            mesh.vertices.push_back({vertex.position, vertex.normal, 0x00FFFFFFU, vertex.uv});
+        }
+        mesh.indices.resize(counts[1]);
+        if (!take(mesh.indices.data(), counts[1] * sizeof(std::uint32_t)) ||
+            std::ranges::any_of(mesh.indices, [&](std::uint32_t i) { return i >= counts[0]; })) {
+            return bad();
+        }
+        models.push_back(std::move(mesh));
+    }
+    return models;
 }
 
 void SetSurface(MeshData& mesh, SurfaceKind kind) {
@@ -91,8 +151,8 @@ void MeshBuilder::SetColor(const Vec3& color, float sway, float swayBase) {
 std::uint32_t MeshBuilder::Add(const Vec3& world, const Vec3& normal, float localHeight) {
     const float t =
         std::clamp((localHeight - swayLow_) / std::max(swayHigh_ - swayLow_, 1e-4F), 0.0F, 1.0F);
-    mesh_.vertices.push_back(
-        {world, PackNormal(normal, surface_), PackColor(color_, std::lerp(swayBase_, sway_, t))});
+    mesh_.vertices.push_back({world, PackNormal(normal, surface_),
+                              PackColor(color_, std::lerp(swayBase_, sway_, t)), 0});
     return static_cast<std::uint32_t>(mesh_.vertices.size() - 1);
 }
 
@@ -115,6 +175,22 @@ void MeshBuilder::Triangle(const Vec3& a, const Vec3& b, const Vec3& c) {
 void MeshBuilder::Quad(const Vec3& a, const Vec3& b, const Vec3& c, const Vec3& d) {
     Triangle(a, b, c);
     Triangle(a, c, d);
+}
+
+void MeshBuilder::Card(const Vec3& a, const Vec3& b, const Vec3& c, const Vec3& d,
+                       const Vec2& uvTopLeft, const Vec2& uvBottomRight) {
+    const std::array corners{std::pair{a, uvBottomRight * Vec2{0, 1} + uvTopLeft * Vec2{1, 0}},
+                             std::pair{b, uvBottomRight},
+                             std::pair{c, uvBottomRight * Vec2{1, 0} + uvTopLeft * Vec2{0, 1}},
+                             std::pair{d, uvTopLeft}};
+    for (const std::array<std::size_t, 3>& face :
+         {std::array<std::size_t, 3>{0, 1, 2}, {0, 2, 3}}) {
+        const std::size_t first = mesh_.vertices.size();
+        Triangle(corners[face[0]].first, corners[face[1]].first, corners[face[2]].first);
+        for (std::size_t i = first; i < mesh_.vertices.size(); ++i) {
+            mesh_.vertices[i].uv = PackUv(corners[face[i - first]].second);
+        }
+    }
 }
 
 void MeshBuilder::Box(const Vec3& center, const Vec3& size) {

@@ -9,7 +9,9 @@
 #include <emscripten/threading.h>
 
 #include <algorithm>
+#include <cstddef>
 #include <memory>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -120,6 +122,38 @@ EMSCRIPTEN_KEEPALIVE bool frontier_restore(const char* text) {
                             {{"reason", frontier::Describe(restored.error())}});
     }
     return restored.has_value();
+}
+
+/// Models packed by tools/pack_assets.py. Returns false when they are not valid.
+EMSCRIPTEN_KEEPALIVE bool frontier_set_models(const std::byte* data, std::size_t size) {
+    return g_app != nullptr && g_app->game.SetModels(std::span(data, size)).has_value();
+}
+
+EMSCRIPTEN_KEEPALIVE bool frontier_has_scans() {
+    const frontier::Renderer* renderer = g_app != nullptr ? g_app->engine.GetRenderer() : nullptr;
+    return renderer != nullptr && renderer->ScansReady();
+}
+
+/// True while there is a renderer that still needs the scanned images, also after device loss.
+EMSCRIPTEN_KEEPALIVE bool frontier_wants_scans() {
+    return g_app != nullptr && g_app->engine.GetRenderer() != nullptr && !frontier_has_scans();
+}
+
+/// One layer of scanned images as two mip chains. See Renderer::SetScan.
+EMSCRIPTEN_KEEPALIVE bool frontier_set_scan(std::uint32_t layer, const std::byte* color,
+                                            const std::byte* detail) {
+    frontier::Renderer* renderer = g_app != nullptr ? g_app->engine.GetRenderer() : nullptr;
+    if (renderer == nullptr) {
+        return false;
+    }
+    const auto done = renderer->SetScan(
+        layer, std::span(color, frontier::MipChainBytes(frontier::kScanColorSize)),
+        std::span(detail, frontier::MipChainBytes(frontier::kScanDetailSize)));
+    if (!done) {
+        g_app->logger.Write(frontier::LogLevel::Warn, "graphics", "scan upload failed",
+                            {{"reason", frontier::Describe(done.error())}});
+    }
+    return done.has_value();
 }
 
 } // extern "C"

@@ -19,6 +19,9 @@ public:
 
     [[nodiscard]] Result<BufferHandle> CreateBuffer(const BufferDesc& desc) override;
     [[nodiscard]] Result<TextureHandle> CreateTexture(const TextureDesc& desc) override;
+    [[nodiscard]] Result<void> WriteTexture(TextureHandle handle, std::uint32_t layer,
+                                            std::uint32_t mip,
+                                            std::span<const std::byte> pixels) override;
     [[nodiscard]] Result<TextureSetHandle>
     CreateTextureSet(std::span<const TextureBinding> bindings) override;
     [[nodiscard]] Result<PipelineHandle> CreatePipeline(const PipelineDesc& desc) override;
@@ -50,6 +53,9 @@ private:
     struct Texture {
         TextureFormat format;
         SurfaceExtent extent;
+        std::uint32_t layers;
+        std::uint32_t mips;
+        std::uint64_t bytes;
     };
     struct Pipeline {
         std::uint32_t uniformSize;

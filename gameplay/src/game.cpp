@@ -2,6 +2,7 @@
 
 #include "frontier/core/json.h"
 #include "frontier/gameplay/fly_camera.h"
+#include "frontier/gameplay/prop_meshes.h"
 
 #include <cmath>
 #include <numbers>
@@ -404,9 +405,52 @@ Result<void> Game::OnGraphicsReady(Renderer& renderer) {
 void Game::OnGraphicsLost() noexcept {
     view_.OnGraphicsLost();
     meshes_ = {};
+    scanned_ = false;
+}
+
+Result<void> Game::SetModels(std::span<const std::byte> file) {
+    auto models = ParseModels(file);
+    if (!models) {
+        return std::unexpected(models.error());
+    }
+    if (models->size() != kScannedModels) {
+        return std::unexpected(Error{.code = ErrorCode::InvalidArgument,
+                                     .subsystem = "game",
+                                     .message = "unexpected number of scanned models",
+                                     .recoverability = Recoverability::Recoverable,
+                                     .resource = {},
+                                     .context = {}});
+    }
+    models_ = std::move(*models);
+    return {};
+}
+
+Result<void> Game::UseScans(Renderer& renderer) {
+    scanned_ = true; // Even when it fails: the meshes made in code stay in use.
+    struct Swap {
+        ModelPart part;
+        ScannedModel model;
+    };
+    for (const Swap& swap : {Swap{ModelPart::Crate, ScannedModel::Crate},
+                             Swap{ModelPart::Barrel, ScannedModel::Barrel}}) {
+        const auto mesh = renderer.CreateMesh("model-part", FitScannedModel(swap.model, models_));
+        if (!mesh) {
+            return std::unexpected(mesh.error());
+        }
+        MeshHandle& target = meshes_.parts[static_cast<std::size_t>(swap.part)];
+        renderer.Destroy(target);
+        target = *mesh;
+    }
+    return view_.UseScans(renderer, models_);
 }
 
 void Game::OnStream(Renderer& renderer, JobSystem& jobs, const QualitySettings& quality) {
+    if (!scanned_ && !models_.empty() && renderer.ScansReady()) {
+        if (auto used = UseScans(renderer); !used) {
+            logger_.Write(LogLevel::Warn, "world", "scanned meshes were not uploaded",
+                          {{"reason", Describe(used.error())}});
+        }
+    }
     const Vec3 focus = PlayerPosition();
     if (auto streamed = view_.Stream(focus, renderer, jobs, quality); !streamed) {
         logger_.Write(LogLevel::Warn, "world", "cell upload failed, will retry",

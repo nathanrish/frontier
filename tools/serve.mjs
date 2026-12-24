@@ -14,6 +14,8 @@ const types = {
   '.json': 'application/json',
   '.wasm': 'application/wasm',
   '.map': 'application/json',
+  '.jpg': 'image/jpeg',
+  '.png': 'image/png',
 };
 
 const server = createServer(async (request, response) => {

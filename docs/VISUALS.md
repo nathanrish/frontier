@@ -4,20 +4,24 @@ Direction, chosen on 24 December 2026: photorealistic, using free libraries only
 
 ## Where it stands
 
-Step 0 is done: lighting, contact shading, haze, bloom and computed surface patterns ([ADR-024](adr/024-light-effects-and-surface-patterns.md)). Before and after, from the same camera positions:
+Two steps are done:
 
-![Town and prairie](evidence/visuals/before-after-town-and-prairie.jpg)
-![Canyon and woodland](evidence/visuals/before-after-canyon-and-woodland.jpg)
+- **Step 0:** lighting, contact shading, haze, bloom and computed surface patterns ([ADR-024](adr/024-light-effects-and-surface-patterns.md)). Images: [town and prairie](evidence/visuals/before-after-town-and-prairie.jpg), [canyon and woodland](evidence/visuals/before-after-canyon-and-woodland.jpg).
+- **Step 1:** scanned ground, wood, roofs, rock, bark, crates, barrels and boulders, with leaves and grass cut from images ([ADR-025](adr/025-scanned-materials-and-models.md)).
 
-It is still clearly stylised. People look like mannequins, trees are simple shapes and nothing uses a photograph.
+Step 1 in Firefox. "Before" is the end of step 0:
+
+![Town and prairie](evidence/visuals/scans-town-and-prairie.jpg)
+![Canyon and woodland](evidence/visuals/scans-canyon-and-woodland.jpg)
+
+Surfaces now look real up close, but shapes do not. People look like mannequins, oak crowns are too round, distant trees are still simple shapes, and cacti, the horse and far mountains have no scans.
 
 ## Ranked plan
 
 | Rank | Step | Why here | Main cost |
 | --- | --- | --- | --- |
-| 1 | Scanned materials for ground, wood, roofs, rock and bark | Covers most of every frame | The renderer must learn to load images, build mipmaps and compress them |
 | 2 | People: realistic bodies, clothes and recorded movement | The mannequins are the first thing a viewer notices | Model loading, skinned meshes and animation blending |
-| 3 | Real plants: leaf and grass images on simple shapes | Trees and grass fill the countryside | Preparing light versions; most library trees are far too heavy |
+| 3 | Better trees: natural crown shapes, and images of trees for the distance | Leaves are real now, but outlines are not | Modelling time; most library trees are far too heavy |
 | 4 | Lighting from a photographed sky, and temporal anti-aliasing | Ties scanned surfaces together and stops shimmer | Graphics time |
 | 5 | Horse with a real gait | On screen for most of the game | Finding one that is both free and good |
 | 6 | Town buildings rebuilt with modelled trim, doors and interiors behind glass | Flat boxes show once the wood looks real | Modelling time |
@@ -42,4 +46,4 @@ Poly Haven's pine and fir trees are 464 to 913 MB each at the smallest size, and
 
 - Free libraries cover places well and people poorly. Characters and the horse will stay furthest from the target.
 - Every megabyte is downloaded before play. Aim for under 60 MB in total.
-- The frame budget is 16.7 ms. About 5 ms of graphics time is left in the heaviest scene tested.
+- The frame budget is 16.7 ms. On the development laptop at high quality and 1280 x 720, typical graphics time is 6 to 12 ms in Firefox and 6 to 15 ms in Chrome, up from 5 to 11 ms before step 1. Prairie and woodland are the heaviest, and Chrome sometimes lowers its resolution there. Later steps need savings first.

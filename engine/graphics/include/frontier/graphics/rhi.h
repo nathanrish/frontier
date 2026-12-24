@@ -4,7 +4,9 @@
 #include "frontier/core/handle.h"
 #include "frontier/platform/platform.h"
 
+#include <algorithm>
 #include <array>
+#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -12,6 +14,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 
 /// FRONTIER rendering hardware interface (ADR-009). No backend types appear here.
 namespace frontier::rhi {
@@ -29,26 +32,33 @@ struct BufferDesc {
     std::span<const std::byte> data; ///< Copied during creation. Size must be a multiple of 4.
 };
 
-/// Every texture can be rendered to and sampled.
-enum class TextureFormat : std::uint8_t { Rgba16Float, Depth32Float };
+/// The first two can be rendered to and sampled. The others hold images filled by WriteTexture.
+enum class TextureFormat : std::uint8_t { Rgba16Float, Depth32Float, Rgba8Unorm, Rgba8Srgb };
+
+[[nodiscard]] constexpr bool IsImage(TextureFormat format) noexcept {
+    return format == TextureFormat::Rgba8Unorm || format == TextureFormat::Rgba8Srgb;
+}
 
 struct TextureDesc {
     std::string_view label;
     TextureFormat format{TextureFormat::Rgba16Float};
     SurfaceExtent extent;
+    std::uint32_t layers{1}; ///< Above 1 only for images, which then form a texture array.
+    std::uint32_t mips{1};   ///< Above 1 only for images.
 };
 
 /// How a shader reads a texture. Slot i uses group 1, binding 2i for the texture and 2i+1 for its
 /// sampler: linear clamping for Color, less-equal comparison for ShadowMap. Depth is read with
-/// textureLoad, so its sampler must not be used.
-enum class TextureSlot : std::uint8_t { Color, ShadowMap, Depth };
+/// textureLoad, so its sampler must not be used. ImageArray is a texture array whose sampler
+/// repeats and filters across mips.
+enum class TextureSlot : std::uint8_t { Color, ShadowMap, Depth, ImageArray };
 
 struct TextureBinding {
     TextureHandle texture;
     TextureSlot slot{TextureSlot::Color};
 };
 
-enum class VertexFormat : std::uint8_t { Float32x3, Float32x4, Unorm8x4, Snorm8x4 };
+enum class VertexFormat : std::uint8_t { Float32x3, Float32x4, Unorm8x4, Snorm8x4, Unorm16x2 };
 
 struct VertexAttribute {
     VertexFormat format{VertexFormat::Float32x3};
@@ -70,7 +80,7 @@ struct PipelineDesc {
     std::string_view label;
     std::string_view wgsl;
     std::string_view vertexEntry{"vs_main"};
-    std::string_view fragmentEntry{"fs_main"}; ///< Ignored when color is None.
+    std::string_view fragmentEntry{"fs_main"}; ///< Ignored when color is None, unless cutout.
     std::span<const VertexStream> streams;     ///< At most 2.
     std::span<const TextureSlot> textures;
     std::uint32_t uniformSize{0};
@@ -78,6 +88,7 @@ struct PipelineDesc {
     DepthMode depth{DepthMode::TestAndWrite};
     bool cullBack{true};
     bool alphaBlend{false};
+    bool cutout{false};     ///< Runs the fragment entry without a colour target, to discard.
     bool shadowBias{false}; ///< Applies a slope-scaled bias, for shadow map passes.
 };
 
@@ -96,7 +107,8 @@ struct TransientSlice {
 };
 
 struct StreamBinding {
-    BufferHandle buffer; ///< When invalid, the transient slice is used instead.
+    BufferHandle buffer;     ///< When invalid, the transient slice is used instead.
+    std::uint32_t offset{0}; ///< Bytes to skip in the buffer.
     TransientSlice transient;
 };
 
@@ -141,6 +153,10 @@ public:
 
     [[nodiscard]] virtual Result<BufferHandle> CreateBuffer(const BufferDesc& desc) = 0;
     [[nodiscard]] virtual Result<TextureHandle> CreateTexture(const TextureDesc& desc) = 0;
+    /// Fills one mip of one layer of an image. Rows are tightly packed, four bytes per pixel.
+    [[nodiscard]] virtual Result<void> WriteTexture(TextureHandle handle, std::uint32_t layer,
+                                                    std::uint32_t mip,
+                                                    std::span<const std::byte> pixels) = 0;
     [[nodiscard]] virtual Result<TextureSetHandle>
     CreateTextureSet(std::span<const TextureBinding> bindings) = 0;
     [[nodiscard]] virtual Result<PipelineHandle> CreatePipeline(const PipelineDesc& desc) = 0;
@@ -178,6 +194,28 @@ using DeviceFactory = std::function<std::unique_ptr<IDevice>()>;
 
 [[nodiscard]] constexpr std::uint32_t BytesPerPixel(TextureFormat format) noexcept {
     return format == TextureFormat::Rgba16Float ? 8U : 4U;
+}
+
+[[nodiscard]] constexpr SurfaceExtent MipExtent(SurfaceExtent extent, std::uint32_t mip) noexcept {
+    return {std::max(1U, extent.width >> mip), std::max(1U, extent.height >> mip)};
+}
+
+[[nodiscard]] constexpr std::uint64_t TextureBytes(const TextureDesc& desc) noexcept {
+    std::uint64_t pixels = 0;
+    for (std::uint32_t mip = 0; mip < desc.mips; ++mip) {
+        const SurfaceExtent extent = MipExtent(desc.extent, mip);
+        pixels += std::uint64_t{extent.width} * extent.height;
+    }
+    return pixels * desc.layers * BytesPerPixel(desc.format);
+}
+
+/// Whether a description asks for something every backend supports.
+[[nodiscard]] constexpr bool IsValid(const TextureDesc& desc, std::uint32_t maxSize) noexcept {
+    const std::uint32_t longest = std::max(desc.extent.width, desc.extent.height);
+    return desc.extent.width > 0 && desc.extent.height > 0 && longest <= maxSize &&
+           desc.layers > 0 && desc.mips > 0 &&
+           std::cmp_less_equal(desc.mips, std::bit_width(longest)) &&
+           (IsImage(desc.format) || (desc.layers == 1 && desc.mips == 1));
 }
 
 inline constexpr std::uint32_t kUniformBudgetBytes = 128U * 1024U;

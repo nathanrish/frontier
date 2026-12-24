@@ -25,7 +25,7 @@ try {
   await page.goto(`http://localhost:${port}/index.html?${query}`);
   const settle = () => page.waitForFunction(() => {
     const t = globalThis.frontier?.telemetry();
-    return t && (t.state === 'failed' || (t.frames > 30 && t.game.chunksPending === 0));
+    return t && (t.state === 'failed' || (t.frames > 30 && t.game.chunksPending === 0 && globalThis.frontier.scans?.() !== 'loading'));
   }, null, { timeout: 40_000 });
   await page.waitForFunction(() => globalThis.frontier);
   let shots = 0;

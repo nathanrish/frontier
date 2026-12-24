@@ -5,7 +5,10 @@
 
 #include <gtest/gtest.h>
 
+#include <cstddef>
+#include <cstdint>
 #include <optional>
+#include <span>
 #include <vector>
 
 namespace frontier {
@@ -193,6 +196,89 @@ TEST(NullDevice, RejectsStaleHandles) {
     ASSERT_FALSE(pass.has_value());
     EXPECT_EQ(pass.error().code, ErrorCode::StaleHandle);
     device.EndFrame();
+}
+
+TEST(NullDevice, ChecksImageWrites) {
+    rhi::NullDevice device;
+    const auto images = device.CreateTexture({.label = "images",
+                                              .format = rhi::TextureFormat::Rgba8Srgb,
+                                              .extent = {4, 4},
+                                              .layers = 2,
+                                              .mips = 3});
+    ASSERT_TRUE(images.has_value());
+    const std::vector<std::byte> pixels(std::size_t{4} * 4 * 4);
+    const std::span<const std::byte> all(pixels);
+    EXPECT_TRUE(device.WriteTexture(*images, 1, 0, all).has_value());
+    EXPECT_TRUE(device.WriteTexture(*images, 0, 2, all.first(4)).has_value());
+    EXPECT_FALSE(device.WriteTexture(*images, 0, 1, all).has_value());
+    EXPECT_FALSE(device.WriteTexture(*images, 2, 0, all).has_value());
+    EXPECT_FALSE(device.WriteTexture(*images, 0, 3, all.first(4)).has_value());
+    device.Destroy(*images);
+    const auto stale = device.WriteTexture(*images, 0, 0, all);
+    ASSERT_FALSE(stale.has_value());
+    EXPECT_EQ(stale.error().code, ErrorCode::StaleHandle);
+}
+
+TEST(Renderer, UsesScansOnceEveryLayerHasArrived) {
+    rhi::NullDevice device;
+    {
+        Renderer renderer(device);
+        ASSERT_TRUE(renderer.Initialize().has_value());
+        ASSERT_TRUE(
+            renderer.Configure({640, 480}, SettingsFor(QualityTier::High), 1.0F).has_value());
+        const std::size_t before = device.LiveResources();
+        const std::vector<std::byte> color(MipChainBytes(kScanColorSize));
+        const std::vector<std::byte> detail(MipChainBytes(kScanDetailSize));
+        EXPECT_FALSE(renderer.SetScan(kScanLayers, color, detail).has_value());
+        EXPECT_FALSE(renderer.SetScan(0, detail, detail).has_value());
+        for (std::uint32_t layer = 0; layer < kScanLayers; ++layer) {
+            EXPECT_FALSE(renderer.ScansReady());
+            ASSERT_TRUE(renderer.SetScan(layer, color, detail).has_value());
+        }
+        EXPECT_TRUE(renderer.ScansReady());
+        EXPECT_EQ(device.LiveResources(), before); // The stand-ins are gone.
+        EXPECT_TRUE(renderer.Render(RenderScene{}).has_value());
+    }
+    EXPECT_EQ(device.LiveResources(), 0U);
+}
+
+TEST(Mesh, ReadsPackedModelsAndRejectsDamage) {
+    // One triangle: two counts, three vertices of five words, three indices.
+    std::vector<std::uint32_t> words(2 + (3 * 5) + 3);
+    words[0] = 3;
+    words[1] = 3;
+    words[18] = 1;
+    words[19] = 2;
+    const auto parse = [&](std::size_t bytes) {
+        return ParseModels(std::as_bytes(std::span(words)).first(bytes));
+    };
+    const std::size_t size = words.size() * 4;
+    const auto models = parse(size);
+    ASSERT_TRUE(models.has_value());
+    ASSERT_EQ(models->size(), 1U);
+    EXPECT_EQ(models->front().vertices.size(), 3U);
+    EXPECT_EQ(models->front().indices, (std::vector<std::uint32_t>{0, 1, 2}));
+    for (const std::size_t cut : {std::size_t{4}, std::size_t{8}, size - 4, size - 1}) {
+        EXPECT_FALSE(parse(cut).has_value()) << cut;
+    }
+    words[19] = 3; // Past the last vertex.
+    EXPECT_FALSE(parse(size).has_value());
+    words[0] = 0xFFFFFFFFU;
+    EXPECT_FALSE(parse(size).has_value());
+}
+
+TEST(MeshBuilder, CardsShowTheirPartOfTheImage) {
+    MeshBuilder builder;
+    builder.SetSurface(SurfaceKind::LeafCard);
+    builder.Card({0.0F, 0.0F, 0.0F}, {1.0F, 0.0F, 0.0F}, {1.0F, 1.0F, 0.0F}, {0.0F, 1.0F, 0.0F},
+                 {0.0F, 0.0F}, {0.5F, 1.0F});
+    const MeshData mesh = builder.Take();
+    ASSERT_EQ(mesh.indices.size(), 6U);
+    for (const Vertex& vertex : mesh.vertices) {
+        EXPECT_EQ(vertex.uv,
+                  PackUv({vertex.position.x * 0.5F, 1.0F - vertex.position.y})); // v points down.
+        EXPECT_EQ(vertex.normal >> 24U, static_cast<std::uint32_t>(SurfaceKind::LeafCard) * 8U);
+    }
 }
 
 } // namespace

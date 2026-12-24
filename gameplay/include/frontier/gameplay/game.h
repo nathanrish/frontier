@@ -14,8 +14,10 @@
 #include "frontier/runtime/engine.h"
 
 #include <array>
+#include <cstddef>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -53,6 +55,9 @@ public:
     void OnGraphicsLost() noexcept override;
     void OnStream(Renderer& renderer, JobSystem& jobs, const QualitySettings& quality) override;
     [[nodiscard]] std::string StatusJson() const override;
+
+    /// Scanned models from the page. They are used once the renderer has the images for them.
+    [[nodiscard]] Result<void> SetModels(std::span<const std::byte> file);
 
     [[nodiscard]] SoundState Sound() const;
     /// Empty while there is nothing to save, as with the free camera.
@@ -102,6 +107,7 @@ private:
     void DrawActors(float alpha);
     void DrawRain(const Vec3& eye);
     void DrawBirds();
+    [[nodiscard]] Result<void> UseScans(Renderer& renderer);
     void AddLights(float lamps, RenderScene& scene) const;
 
     RuntimeConfig config_;
@@ -144,6 +150,8 @@ private:
 
     DrawList draws_;
     Meshes meshes_;
+    std::vector<MeshData> models_;
+    bool scanned_{false}; ///< The scanned meshes are in use.
     double hour_{8.5};
     double seconds_{0.0};
 };

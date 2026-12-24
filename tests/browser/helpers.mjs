@@ -8,19 +8,25 @@ export const frames = (count) => (software ? Math.ceil(count / 20) : count);
 
 export const telemetry = (page) => page.evaluate(() => globalThis.frontier.telemetry());
 
+/** A timeout shows whether the page was hidden, since browsers stop drawing hidden pages. */
 export async function waitForFrames(page, count) {
-  await expect
-    .poll(() => page.evaluate(() => globalThis.frontier?.telemetry().frames ?? 0))
-    .toBeGreaterThanOrEqual(count);
+  await expect.poll(() => page.evaluate((wanted) => {
+    const now = globalThis.frontier?.telemetry();
+    const drawn = now?.frames ?? 0;
+    return {
+      enough: drawn >= wanted, drawn, state: now?.state, hidden: document.hidden, focused: document.hasFocus(),
+      scans: globalThis.frontier?.scans(),
+    };
+  }, count)).toMatchObject({ enough: true });
 }
 
 /** Waits until everything around the camera is loaded. A timeout shows whether frames still ran. */
 export async function settle(page) {
   await expect.poll(async () => {
     const { state, frames: drawn, jobs, game } = await telemetry(page);
-    const hidden = await page.evaluate(() => document.hidden);
-    return { pending: game.chunksPending, state, drawn, jobs, hidden };
-  }).toMatchObject({ pending: 0 });
+    const { hidden, scans } = await page.evaluate(() => ({ hidden: document.hidden, scans: globalThis.frontier.scans() }));
+    return { pending: game.chunksPending, scansLoading: scans === 'loading', state, drawn, jobs, hidden };
+  }).toMatchObject({ pending: 0, scansLoading: false });
 }
 
 /** Opens the game, waits for it to render, and collects anything the page reports as an error. */

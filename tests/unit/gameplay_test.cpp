@@ -1,5 +1,6 @@
 #include "frontier/gameplay/fly_camera.h"
 #include "frontier/gameplay/game.h"
+#include "frontier/gameplay/prop_meshes.h"
 
 #include <gtest/gtest.h>
 
@@ -9,6 +10,7 @@
 #include <memory>
 #include <string>
 #include <thread>
+#include <vector>
 
 namespace frontier {
 namespace {
@@ -107,6 +109,29 @@ TEST(Settlement, IsSolidLitAndOnTheGround) {
         EXPECT_LT(glm::distance(item, town.wagonPosition), 15.0F);
         EXPECT_GT(field.Normal(item.x, item.z).y, 0.75F);
     }
+}
+
+TEST(Props, ScannedVersionsUseImagesAndKeepTheirSize) {
+    // Stand-ins for the packed models.
+    MeshBuilder builder;
+    builder.Box({0.0F, 0.0F, 0.0F}, {1.0F, 2.0F, 3.0F});
+    const std::vector<MeshData> models(kScannedModels, builder.Take());
+    for (std::size_t i = 0; i < static_cast<std::size_t>(PropKind::Count); ++i) {
+        const auto kind = static_cast<PropKind>(i);
+        const PropMesh drawn = BuildPropMesh(kind);
+        const PropMesh scanned = BuildScannedPropMesh(kind, models);
+        ASSERT_FALSE(scanned.nearby.indices.empty()) << i;
+        ASSERT_FALSE(scanned.distant.indices.empty()) << i;
+        EXPECT_EQ(HasLeafCards(kind), !scanned.middle.indices.empty()) << i;
+        if (HasLeafCards(kind)) {
+            // Close trees swap for distant ones in view, so they must be about as tall.
+            const float height = drawn.nearby.ComputeBounds().max.y;
+            EXPECT_NEAR(scanned.nearby.ComputeBounds().max.y, height, height * 0.35F) << i;
+            EXPECT_NEAR(scanned.middle.ComputeBounds().max.y, height, height * 0.35F) << i;
+            EXPECT_LT(scanned.middle.indices.size(), scanned.nearby.indices.size()) << i;
+        }
+    }
+    EXPECT_FALSE(BuildGrassCards().indices.empty());
 }
 
 TEST(Walker, WalksRunsAndTurns) {

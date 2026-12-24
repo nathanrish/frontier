@@ -1,9 +1,10 @@
 # Shaders are embedded at configure time, so the runtime has no shader files to fetch. Each entry
 # names a constant and the files joined to make it.
 set(FRONTIER_SHADERS
-    "kTerrain=common,lighting,terrain"
-    "kMesh=common,lighting,mesh,mesh_shading"
+    "kTerrain=common,lighting,scans,terrain"
+    "kMesh=common,lighting,scans,mesh,mesh_shading"
     "kShadow=common,mesh"
+    "kShadowCutout=common,mesh,shadow_cutout"
     "kSky=common,sky"
     "kWater=common,lighting,water"
     "kLight=common,lighting,screen,light_probe"

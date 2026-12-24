@@ -38,13 +38,26 @@ Result<BufferHandle> NullDevice::CreateBuffer(const BufferDesc& desc) {
 }
 
 Result<TextureHandle> NullDevice::CreateTexture(const TextureDesc& desc) {
-    if (desc.extent.width == 0 || desc.extent.height == 0 ||
-        desc.extent.width > info_.maxTextureDimension2D ||
-        desc.extent.height > info_.maxTextureDimension2D) {
-        return Fail(ErrorCode::InvalidArgument, "texture extent is out of range", desc.label);
+    if (!IsValid(desc, info_.maxTextureDimension2D)) {
+        return Fail(ErrorCode::InvalidArgument, "texture description is not valid", desc.label);
     }
-    bytes_ += std::uint64_t{desc.extent.width} * desc.extent.height * BytesPerPixel(desc.format);
-    return textures_.Insert({desc.format, desc.extent});
+    const std::uint64_t bytes = TextureBytes(desc);
+    bytes_ += bytes;
+    return textures_.Insert({desc.format, desc.extent, desc.layers, desc.mips, bytes});
+}
+
+Result<void> NullDevice::WriteTexture(TextureHandle handle, std::uint32_t layer, std::uint32_t mip,
+                                      std::span<const std::byte> pixels) {
+    const Texture* texture = textures_.Get(handle);
+    if (texture == nullptr) {
+        return Fail(ErrorCode::StaleHandle, "written texture is stale");
+    }
+    const SurfaceExtent extent = MipExtent(texture->extent, mip);
+    if (!IsImage(texture->format) || layer >= texture->layers || mip >= texture->mips ||
+        pixels.size() != std::size_t{4} * extent.width * extent.height) {
+        return Fail(ErrorCode::InvalidArgument, "pixels do not fit the texture");
+    }
+    return {};
 }
 
 Result<TextureSetHandle> NullDevice::CreateTextureSet(std::span<const TextureBinding> bindings) {
@@ -54,8 +67,11 @@ Result<TextureSetHandle> NullDevice::CreateTextureSet(std::span<const TextureBin
         if (texture == nullptr) {
             return Fail(ErrorCode::StaleHandle, "texture set uses a stale texture");
         }
-        if ((binding.slot != TextureSlot::Color) !=
-            (texture->format == TextureFormat::Depth32Float)) {
+        const bool image = binding.slot == TextureSlot::ImageArray;
+        const bool depth =
+            binding.slot == TextureSlot::ShadowMap || binding.slot == TextureSlot::Depth;
+        if (image != (texture->layers > 1) ||
+            depth != (texture->format == TextureFormat::Depth32Float)) {
             return Fail(ErrorCode::InvalidArgument, "texture format does not fit its slot");
         }
         slots.push_back(binding.slot);
@@ -69,7 +85,7 @@ Result<PipelineHandle> NullDevice::CreatePipeline(const PipelineDesc& desc) {
     }
     // Catches entry points that were renamed on one side only, which no other native check sees.
     if (desc.wgsl.find("fn " + std::string(desc.vertexEntry) + "(") == std::string_view::npos ||
-        (desc.color != ColorTarget::None &&
+        ((desc.color != ColorTarget::None || desc.cutout) &&
          desc.wgsl.find("fn " + std::string(desc.fragmentEntry) + "(") == std::string_view::npos)) {
         return Fail(ErrorCode::ShaderCompilation, "shader entry point not found", desc.label);
     }
@@ -90,8 +106,7 @@ void NullDevice::Destroy(BufferHandle handle) {
 
 void NullDevice::Destroy(TextureHandle handle) {
     if (const Texture* texture = textures_.Get(handle)) {
-        bytes_ -= std::uint64_t{texture->extent.width} * texture->extent.height *
-                  BytesPerPixel(texture->format);
+        bytes_ -= texture->bytes;
         textures_.Remove(handle);
     }
 }
@@ -195,7 +210,8 @@ Result<void> NullDevice::Draw(const DrawDesc& draw) {
         }
         const std::size_t available = size != nullptr ? *size : stream.transient.size;
         const std::size_t needed =
-            i == 1 ? std::size_t{draw.instances} * pipeline->strides[i] : pipeline->strides[i];
+            stream.offset +
+            (i == 1 ? std::size_t{draw.instances} * pipeline->strides[i] : pipeline->strides[i]);
         if (available < needed) {
             return Fail(ErrorCode::InvalidArgument, "vertex stream is too small");
         }

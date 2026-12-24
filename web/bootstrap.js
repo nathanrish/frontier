@@ -3,10 +3,12 @@
 import { createAudio } from './audio.js';
 import { createInterface } from './interface.js';
 import { deleteSave, loadSave, storeSave } from './saves.js';
+import { createScans, SCAN_LAYERS } from './scans.js';
 
 const byId = (id) => document.getElementById(id);
 const query = new URLSearchParams(location.search);
 const SAVE_EVERY_MS = 10_000;
+const PAGE_SETTINGS = ['hud', 'scans']; // Not for the engine.
 
 function fail(text) {
   byId('title').hidden = true;
@@ -83,7 +85,7 @@ async function start() {
   }
   const { default: createFrontier } = await import('./frontier.js');
   const module = await createFrontier({
-    arguments: [...query].filter(([key]) => key !== 'hud').map(([key, value]) => `${key}=${value}`),
+    arguments: [...query].filter(([key]) => !PAGE_SETTINGS.includes(key)).map(([key, value]) => `${key}=${value}`),
     onAbort: (reason) => fail(String(reason)),
   });
   const telemetry = () => JSON.parse(module.UTF8ToString(module._frontier_telemetry()));
@@ -100,12 +102,15 @@ async function start() {
   };
   const audio = createAudio(sound);
 
+  const scans = query.get('scans') === '0' ? { state: () => 'off' } : createScans(module, SCAN_LAYERS);
+
   // Diagnostics surface used by the browser tests and the console.
   globalThis.frontier = {
     telemetry,
     status,
     sound,
     audioState: audio.state,
+    scans: scans.state,
     save: () => module.UTF8ToString(module._frontier_save()),
     simulateDeviceLoss: () => module._frontier_simulate_device_loss(),
     setCamera: (x, y, z, yaw, pitch) => module._frontier_set_camera(x, y, z, yaw, pitch),

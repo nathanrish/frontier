@@ -2,13 +2,18 @@
 @group(1) @binding(0) var shadow_atlas: texture_depth_2d;
 @group(1) @binding(1) var shadow_sampler: sampler_comparison;
 
-fn sample_cascade(index: i32, position: vec3f) -> f32 {
+// One filtered sample is enough where the surface itself is ragged, as leaves are.
+fn sample_cascade(index: i32, position: vec3f, soft: bool) -> f32 {
     let clip = frame.shadow_matrices[index] * vec4f(position, 1.0);
     let local = vec2f(clip.x * 0.5 + 0.5, 0.5 - clip.y * 0.5);
     let texel = frame.cascade_ends.w;
     // Stay inside this cascade's third of the atlas, filter kernel included.
     let margin = texel * 2.0;
     let inside = clamp(local, vec2f(margin), vec2f(1.0 - margin));
+    if (!soft) {
+        let uv = vec2f((inside.x + f32(index)) / 3.0, inside.y);
+        return textureSampleCompareLevel(shadow_atlas, shadow_sampler, uv, clip.z);
+    }
     var lit = 0.0;
     for (var y = -1; y <= 1; y++) {
         for (var x = -1; x <= 1; x++) {
@@ -20,7 +25,7 @@ fn sample_cascade(index: i32, position: vec3f) -> f32 {
     return lit / 9.0;
 }
 
-fn sun_visibility(position: vec3f, normal: vec3f) -> f32 {
+fn sun_visibility(position: vec3f, normal: vec3f, soft: bool) -> f32 {
     let distance = length(position - frame.camera_time.xyz);
     if (distance >= frame.cascade_ends.z) {
         return 1.0;
@@ -32,7 +37,7 @@ fn sun_visibility(position: vec3f, normal: vec3f) -> f32 {
         index = 1;
     }
     let offset = position + normal * (0.05 + 0.08 * f32(index * index));
-    let lit = sample_cascade(index, offset);
+    let lit = sample_cascade(index, offset, soft);
     let fade = smoothstep(frame.cascade_ends.z * 0.85, frame.cascade_ends.z, distance);
     return mix(lit, 1.0, fade);
 }
@@ -83,7 +88,7 @@ fn shade(s: Surface, position: vec3f) -> vec3f {
     let base = s.albedo * (1.0 - 0.4 * wet);
 
     let facing = dot(s.normal, sun);
-    let visibility = sun_visibility(position, s.normal) * (1.0 - 0.75 * frame.sun_direction.w);
+    let visibility = sun_visibility(position, s.normal, s.translucency == 0.0) * (1.0 - 0.75 * frame.sun_direction.w);
     let direct = max(facing, 0.0) + s.translucency * (0.5 + 0.5 * max(-facing, 0.0));
 
     // Skylight from above, ground light from below, and sunlight bounced off nearby ground, which

@@ -49,11 +49,16 @@ Settings go in the URL, for example `?hour=21&weather=storm`. The most useful:
 | `weather` | `auto` (default), `clear`, `cloudy`, `rain`, `storm`, `fog` |
 | `camera` | `follow` (default), or `fly` for a free camera without the game |
 | `fresh=1` | Ignore the saved game |
+| `scans=0` | Leave out the scanned images and use computed patterns |
 | `hud=1` | Show performance figures. F3 switches them while playing |
 
 The full list is in [config.h](../engine/core/include/frontier/core/config.h).
 
 `globalThis.frontier` in the browser console gives `telemetry()`, `status()` and `setPlayer(x, z)`, which moves the player.
+
+## Scanned images and models
+
+The files in [assets](../assets/README.md) are ready to use and are copied into the browser build. Run `tools/pack_assets.py` only to change them.
 
 ## Browser tests
 

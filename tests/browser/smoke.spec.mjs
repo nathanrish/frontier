@@ -106,6 +106,42 @@ test('recovers from GPU device loss', async ({ page }) => {
   expect((await colours(page, await page.screenshot())).distinct).toBeGreaterThan(12);
 });
 
+test('loads the scanned surfaces again after GPU device loss', async ({ page }) => {
+  const { problems } = await open(page);
+  const scans = () => page.evaluate(() => globalThis.frontier.scans());
+  expect(await scans()).toBe('ready');
+  const before = (await telemetry(page)).gpuBytes;
+  await page.evaluate(() => globalThis.frontier.simulateDeviceLoss());
+  await expect.poll(async () => (await telemetry(page)).deviceRecoveries).toBe(1);
+  // Graphics memory returns to its old size only with every image uploaded again.
+  await expect.poll(async () => {
+    const { gpuBytes, game } = await telemetry(page);
+    return game.chunksPending === 0 && await scans() === 'ready' && gpuBytes > before * 0.95;
+  }).toBe(true);
+  expect((await telemetry(page)).gpuErrors).toBe(0);
+  expect(problems).toEqual([]);
+});
+
+test('runs without the scanned surfaces', async ({ page }) => {
+  const requested = [];
+  page.on('request', (request) => requested.push(request.url()));
+  const { problems } = await open(page, 'camera=fly&scans=0');
+  expect(await page.evaluate(() => globalThis.frontier.scans())).toBe('off');
+  expect(requested.filter((url) => url.includes('/assets/'))).toEqual([]);
+  expect((await telemetry(page)).gpuErrors).toBe(0);
+  expect(problems).toEqual([]);
+});
+
+test('keeps going when an image is missing', async ({ page }) => {
+  await page.route('**/assets/materials/rock-color.jpg', (route) => route.abort());
+  await page.goto(`/index.html?camera=fly${software ? '&quality=low' : ''}`);
+  await expect.poll(() => page.evaluate(() => globalThis.frontier?.scans())).toBe('failed');
+  await settle(page);
+  const { frames: drawn } = await telemetry(page);
+  await waitForFrames(page, drawn + 3);
+  expect((await telemetry(page)).gpuErrors).toBe(0);
+});
+
 test('reports telemetry, worker threads and stable memory', async ({ page }, info) => {
   await open(page);
   await waitForFrames(page, frames(300));

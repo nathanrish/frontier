@@ -3,6 +3,7 @@
 #include "frontier_shaders.h"
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <cstddef>
 
@@ -24,9 +25,10 @@ struct FrameUniforms {
     Vec4 cascadeEnds;
     Vec4 wind;
     Vec4 discColor;
+    Vec4 surfaces;
     std::array<Vec4, kMaxPointLights * 2> lights{};
 };
-static_assert(sizeof(FrameUniforms) == (5 * 64) + (25 * 16));
+static_assert(sizeof(FrameUniforms) == (5 * 64) + (26 * 16));
 
 /// Mirrors `Post` in shaders/post.wgsl. Bloom passes use only the texel size.
 struct PostUniforms {
@@ -42,7 +44,8 @@ std::span<const std::byte> Bytes(const T& value) {
 constexpr std::array kVertexAttributes{
     rhi::VertexAttribute{rhi::VertexFormat::Float32x3, offsetof(Vertex, position), 0},
     rhi::VertexAttribute{rhi::VertexFormat::Snorm8x4, offsetof(Vertex, normal), 1},
-    rhi::VertexAttribute{rhi::VertexFormat::Unorm8x4, offsetof(Vertex, color), 2}};
+    rhi::VertexAttribute{rhi::VertexFormat::Unorm8x4, offsetof(Vertex, color), 2},
+    rhi::VertexAttribute{rhi::VertexFormat::Unorm16x2, offsetof(Vertex, uv), 7}};
 constexpr std::array kInstanceAttributes{
     rhi::VertexAttribute{rhi::VertexFormat::Float32x3, offsetof(Instance, position), 3},
     rhi::VertexAttribute{rhi::VertexFormat::Float32x3, offsetof(Instance, scale), 4},
@@ -78,11 +81,16 @@ Renderer::~Renderer() {
         device_.Destroy(list.buffer);
     }
     ReleaseTargets();
-    device_.Destroy(shadowSet_);
-    device_.Destroy(shadowAtlas_);
+    for (const rhi::TextureSetHandle set : {shadowSet_, surfaceSet_, cutoutSet_}) {
+        device_.Destroy(set);
+    }
+    for (const rhi::TextureHandle texture : {shadowAtlas_, scanColor_, scanDetail_}) {
+        device_.Destroy(texture);
+    }
     for (const rhi::PipelineHandle pipeline :
          {terrain_, farTerrain_, object_, foliage_, sky_, water_, post_, light_, lightBlur_,
-          compose_, bloomDown_, bloomUp_, shadowTerrain_, shadowObject_, shadowFoliage_}) {
+          compose_, bloomDown_, bloomUp_, shadowTerrain_, shadowObject_, shadowFoliage_,
+          shadowCutout_}) {
         device_.Destroy(pipeline);
     }
 }
@@ -101,7 +109,99 @@ Result<void> Renderer::SetTerrainIndices(std::span<const std::vector<std::uint32
 }
 
 Result<void> Renderer::Initialize() {
-    return CreatePipelines();
+    if (auto created = CreatePipelines(); !created) {
+        return created;
+    }
+    return CreateScanTextures(1, 1); // Stand-ins, which the shaders never read.
+}
+
+Result<void> Renderer::CreateScanTextures(std::uint32_t colorSize, std::uint32_t detailSize) {
+    const auto create = [this](std::string_view label, rhi::TextureFormat format,
+                               std::uint32_t size) {
+        return device_.CreateTexture({.label = label,
+                                      .format = format,
+                                      .extent = {size, size},
+                                      .layers = kScanLayers,
+                                      .mips = static_cast<std::uint32_t>(std::bit_width(size))});
+    };
+    const auto color = create("scan-color", rhi::TextureFormat::Rgba8Srgb, colorSize);
+    if (!color) {
+        return std::unexpected(color.error());
+    }
+    const auto detail = create("scan-detail", rhi::TextureFormat::Rgba8Unorm, detailSize);
+    if (!detail) {
+        device_.Destroy(*color);
+        return std::unexpected(detail.error());
+    }
+    // Sets refer to the textures, so they go first.
+    device_.Destroy(surfaceSet_);
+    device_.Destroy(cutoutSet_);
+    surfaceSet_ = {};
+    device_.Destroy(scanColor_);
+    device_.Destroy(scanDetail_);
+    scanColor_ = *color;
+    scanDetail_ = *detail;
+    const auto cutout = CreateSet({{scanColor_, rhi::TextureSlot::ImageArray}});
+    if (!cutout) {
+        return std::unexpected(cutout.error());
+    }
+    cutoutSet_ = *cutout;
+    return RebuildSurfaceSet();
+}
+
+Result<void> Renderer::RebuildSurfaceSet() {
+    device_.Destroy(surfaceSet_);
+    surfaceSet_ = {};
+    if (!shadowAtlas_ || !scanColor_) {
+        return {};
+    }
+    const auto set = CreateSet({{shadowAtlas_, rhi::TextureSlot::ShadowMap},
+                                {scanColor_, rhi::TextureSlot::ImageArray},
+                                {scanDetail_, rhi::TextureSlot::ImageArray}});
+    if (!set) {
+        return std::unexpected(set.error());
+    }
+    surfaceSet_ = *set;
+    return {};
+}
+
+Result<void> Renderer::SetScan(std::uint32_t layer, std::span<const std::byte> color,
+                               std::span<const std::byte> detail) {
+    if (layer >= kScanLayers || color.size() != MipChainBytes(kScanColorSize) ||
+        detail.size() != MipChainBytes(kScanDetailSize)) {
+        return std::unexpected(Error{.code = ErrorCode::InvalidArgument,
+                                     .subsystem = "graphics",
+                                     .message = "scan has the wrong size",
+                                     .recoverability = Recoverability::Recoverable,
+                                     .resource = {},
+                                     .context = {}});
+    }
+    if (scansLoaded_ == 0) {
+        if (auto created = CreateScanTextures(kScanColorSize, kScanDetailSize); !created) {
+            return created;
+        }
+    }
+    const auto write = [&](rhi::TextureHandle texture, std::uint32_t size,
+                           std::span<const std::byte> chain) -> Result<void> {
+        for (std::uint32_t mip = 0; size > 0; ++mip, size /= 2) {
+            const std::size_t bytes = std::size_t{4} * size * size;
+            if (auto written = device_.WriteTexture(texture, layer, mip, chain.first(bytes));
+                !written) {
+                return written;
+            }
+            chain = chain.subspan(bytes);
+        }
+        return {};
+    };
+    if (auto written = write(scanColor_, kScanColorSize, color); !written) {
+        return written;
+    }
+    if (auto written = write(scanDetail_, kScanDetailSize, detail); !written) {
+        return written;
+    }
+    scansLoaded_ |= 1U << layer;
+    scansReady_ = scansLoaded_ == (1U << kScanLayers) - 1U;
+    return {};
 }
 
 Result<void> Renderer::CreatePipelines() {
@@ -109,6 +209,9 @@ Result<void> Renderer::CreatePipelines() {
                                rhi::VertexStream{sizeof(Instance), true, kInstanceAttributes}};
     const std::span<const rhi::VertexStream> single(instanced.data(), 1);
     static constexpr std::array kShadowSlot{rhi::TextureSlot::ShadowMap};
+    static constexpr std::array kSurfaceSlots{
+        rhi::TextureSlot::ShadowMap, rhi::TextureSlot::ImageArray, rhi::TextureSlot::ImageArray};
+    static constexpr std::array kImageSlot{rhi::TextureSlot::ImageArray};
     static constexpr std::array kColorSlot{rhi::TextureSlot::Color};
     static constexpr std::array kTwoColors{rhi::TextureSlot::Color, rhi::TextureSlot::Color};
     static constexpr std::array kShadowAndDepth{rhi::TextureSlot::ShadowMap,
@@ -120,7 +223,7 @@ Result<void> Renderer::CreatePipelines() {
     rhi::PipelineDesc terrain{.label = "terrain",
                               .wgsl = shaders::kTerrain,
                               .streams = single,
-                              .textures = kShadowSlot,
+                              .textures = kSurfaceSlots,
                               .uniformSize = sizeof(FrameUniforms)};
     rhi::PipelineDesc farTerrain = terrain;
     farTerrain.label = "far-terrain";
@@ -133,12 +236,14 @@ Result<void> Renderer::CreatePipelines() {
     object.streams = instanced;
     rhi::PipelineDesc foliage = object;
     foliage.label = "foliage";
+    foliage.fragmentEntry = "fs_foliage";
     foliage.cullBack = false;
 
     rhi::PipelineDesc water = terrain;
     water.label = "water";
     water.wgsl = shaders::kWater;
     water.streams = {};
+    water.textures = kShadowSlot;
     water.depth = rhi::DepthMode::TestOnly;
     water.cullBack = false;
     water.alphaBlend = true;
@@ -191,6 +296,13 @@ Result<void> Renderer::CreatePipelines() {
     rhi::PipelineDesc shadowFoliage = shadowObject;
     shadowFoliage.label = "shadow-foliage";
     shadowFoliage.cullBack = false;
+    rhi::PipelineDesc shadowCutout = shadowFoliage;
+    shadowCutout.label = "shadow-cutout";
+    shadowCutout.wgsl = shaders::kShadowCutout;
+    shadowCutout.vertexEntry = "vs_shadow_cutout";
+    shadowCutout.fragmentEntry = "fs_shadow_cutout";
+    shadowCutout.textures = kImageSlot;
+    shadowCutout.cutout = true;
     rhi::PipelineDesc shadowTerrain = shadowObject;
     shadowTerrain.label = "shadow-terrain";
     shadowTerrain.vertexEntry = "vs_shadow_terrain";
@@ -207,7 +319,7 @@ Result<void> Renderer::CreatePipelines() {
           Request{&lightBlur_, &lightBlur}, Request{&compose_, &compose},
           Request{&bloomDown_, &bloomDown}, Request{&bloomUp_, &bloomUp},
           Request{&shadowObject_, &shadowObject}, Request{&shadowFoliage_, &shadowFoliage},
-          Request{&shadowTerrain_, &shadowTerrain}}) {
+          Request{&shadowCutout_, &shadowCutout}, Request{&shadowTerrain_, &shadowTerrain}}) {
         const auto pipeline = device_.CreatePipeline(*request.desc);
         if (!pipeline) {
             return std::unexpected(pipeline.error());
@@ -361,6 +473,8 @@ Result<void> Renderer::Configure(SurfaceExtent surface, const QualitySettings& q
     if (atlas != atlasSize_) {
         device_.Destroy(lightSet_); // It refers to the atlas.
         lightSet_ = {};
+        device_.Destroy(surfaceSet_);
+        surfaceSet_ = {};
         device_.Destroy(shadowSet_);
         device_.Destroy(shadowAtlas_);
         const auto texture = device_.CreateTexture(
@@ -379,6 +493,9 @@ Result<void> Renderer::Configure(SurfaceExtent surface, const QualitySettings& q
         shadowSet_ = *set;
         atlasSize_ = atlas;
         if (auto rebuilt = RebuildLightSet(); !rebuilt) {
+            return rebuilt;
+        }
+        if (auto rebuilt = RebuildSurfaceSet(); !rebuilt) {
             return rebuilt;
         }
     }
@@ -466,14 +583,14 @@ std::array<Mat4, Renderer::kCascades> Renderer::CascadeMatrices(const RenderScen
 }
 
 Result<void> Renderer::DrawStatic(const StaticDraw& draw, rhi::PipelineHandle pipeline,
-                                  rhi::TransientSlice uniforms, bool shadow) {
+                                  rhi::TransientSlice uniforms, rhi::TextureSetHandle textures) {
     const Mesh* mesh = meshes_.Get(draw.mesh);
     if (mesh == nullptr || draw.count == 0) {
         return {};
     }
     rhi::DrawDesc desc{.pipeline = pipeline,
                        .uniforms = uniforms,
-                       .textures = shadow ? rhi::TextureSetHandle{} : shadowSet_,
+                       .textures = textures,
                        .indices = mesh->indices,
                        .count = mesh->indexCount};
     desc.streams[0].buffer = mesh->vertices;
@@ -491,6 +608,7 @@ Result<void> Renderer::DrawStatic(const StaticDraw& draw, rhi::PipelineHandle pi
             return {};
         }
         desc.streams[1].buffer = *instances;
+        desc.streams[1].offset = draw.first * static_cast<std::uint32_t>(sizeof(Instance));
         desc.instances = draw.count;
     }
     ++stats_.drawCalls;
@@ -508,7 +626,7 @@ Result<void> Renderer::DrawBatches(rhi::PipelineHandle pipeline, rhi::TransientS
         }
         rhi::DrawDesc desc{.pipeline = pipeline,
                            .uniforms = uniforms,
-                           .textures = shadow ? rhi::TextureSetHandle{} : shadowSet_,
+                           .textures = shadow ? rhi::TextureSetHandle{} : surfaceSet_,
                            .indices = mesh->indices,
                            .count = mesh->indexCount,
                            .instances = batch.count};
@@ -538,15 +656,20 @@ Result<void> Renderer::DrawShadows(const RenderScene& scene,
             if (!draw.castsShadow || !volume.Intersects(draw.bounds)) {
                 continue;
             }
+            const bool simple = i > 0 && draw.distantShadowMesh;
+            const bool cutout = draw.cutout && !simple;
             const rhi::PipelineHandle pipeline = IsTerrain(draw.material) ? shadowTerrain_
+                                                 : cutout                 ? shadowCutout_
                                                  : draw.material == Material::Foliage
                                                      ? shadowFoliage_
                                                      : shadowObject_;
             StaticDraw caster = draw;
-            if (i + 1 == kCascades && draw.distantShadowMesh) {
+            if (simple) {
                 caster.mesh = draw.distantShadowMesh;
             }
-            if (auto drawn = DrawStatic(caster, pipeline, cascades[i].uniforms, true); !drawn) {
+            if (auto drawn = DrawStatic(caster, pipeline, cascades[i].uniforms,
+                                        cutout ? cutoutSet_ : rhi::TextureSetHandle{});
+                !drawn) {
                 return drawn;
             }
         }
@@ -577,15 +700,25 @@ Result<void> Renderer::DrawScene(const RenderScene& scene, const Mat4& viewProje
                                              : material == Material::Foliage ? foliage_
                                              : material == Material::Terrain ? terrain_
                                                                              : farTerrain_;
+        // Nearest first, so that hidden pixels are not shaded.
+        ordered_.clear();
         for (const StaticDraw& draw : scene.statics) {
-            if (draw.material != material) {
-                continue;
+            if (draw.material == material) {
+                ordered_.push_back(&draw);
             }
+        }
+        std::ranges::sort(ordered_, {}, [&](const StaticDraw* draw) {
+            const Vec3 closest =
+                glm::clamp(scene.camera.position, draw->bounds.min, draw->bounds.max);
+            return glm::distance(closest, scene.camera.position);
+        });
+        for (const StaticDraw* item : ordered_) {
+            const StaticDraw& draw = *item;
             if (!view.Intersects(draw.bounds)) {
                 ++stats_.culled;
                 continue;
             }
-            if (auto drawn = DrawStatic(draw, pipeline, uniforms, false); !drawn) {
+            if (auto drawn = DrawStatic(draw, pipeline, uniforms, surfaceSet_); !drawn) {
                 return drawn;
             }
         }
@@ -686,7 +819,8 @@ Result<RenderStats> Renderer::Render(const RenderScene& scene) {
         .cascadeEnds = {cascadeEnds_[0], cascadeEnds_[1], cascadeEnds_[2],
                         1.0F / static_cast<float>(std::max(atlasSize_, 1U))},
         .wind = {env.wind.x, env.wind.y, quality_.detailDistance, quality_.grassDistance},
-        .discColor = Vec4(env.discColor, scene.farTerrainRadius)};
+        .discColor = Vec4(env.discColor, scene.farTerrainRadius),
+        .surfaces = {scansReady_ ? 1.0F : 0.0F, 0.0F, 0.0F, 0.0F}};
     std::vector<PointLight> lights = scene.lights;
     std::ranges::sort(lights, {}, [&](const PointLight& light) {
         return glm::distance(light.position, scene.camera.position) - light.reach;

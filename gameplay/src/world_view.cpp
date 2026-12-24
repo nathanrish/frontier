@@ -2,7 +2,9 @@
 
 #include "frontier/gameplay/prop_meshes.h"
 
+#include <algorithm>
 #include <cmath>
+#include <span>
 #include <utility>
 
 namespace frontier {
@@ -11,6 +13,9 @@ namespace {
 
 constexpr float kShrubDistance = 230.0F;
 constexpr float kNearPropDistance = 60.0F;
+constexpr float kBlockSize = 32.0F;
+constexpr float kFullCardDistance = 16.0F;
+constexpr float kCardDistance = 120.0F; // Leaf cards have few triangles, so they reach further.
 
 CellStreamerConfig ChunkConfig() {
     constexpr int kEdge = static_cast<int>(TerrainField::kHalfExtent / terrain_chunk::kSize);
@@ -30,7 +35,7 @@ CellStreamerConfig GrassConfig() {
 }
 
 /// Bounds of the instances, with room for their size.
-Bounds InstanceBounds(const std::vector<Instance>& instances, float reach) {
+Bounds InstanceBounds(std::span<const Instance> instances, float reach) {
     if (instances.empty()) {
         return {};
     }
@@ -41,6 +46,17 @@ Bounds InstanceBounds(const std::vector<Instance>& instances, float reach) {
     bounds.min -= Vec3{reach};
     bounds.max += Vec3{reach};
     return bounds;
+}
+
+Result<void> Replace(Renderer& renderer, std::string_view label, const MeshData& mesh,
+                     MeshHandle& target) {
+    const auto handle = renderer.CreateMesh(label, mesh);
+    if (!handle) {
+        return std::unexpected(handle.error());
+    }
+    renderer.Destroy(target);
+    target = *handle;
+    return {};
 }
 
 } // namespace
@@ -54,10 +70,12 @@ WorldView::WorldView(std::shared_ptr<const TerrainField> field)
                   data.bounds = data.terrain.ComputeBounds();
                   const ScatteredProps props = ScatterProps(*terrain, coord);
                   for (std::size_t kind = 0; kind < kPropKinds; ++kind) {
-                      data.props[kind].reserve(props[kind].size());
+                      std::vector<Instance> instances;
+                      instances.reserve(props[kind].size());
                       for (const PropPlacement& placement : props[kind]) {
-                          data.props[kind].push_back(ToInstance(placement));
+                          instances.push_back(ToInstance(placement));
                       }
+                      data.props[kind] = GroupProps(coord, std::move(instances));
                   }
                   return data;
               }),
@@ -74,13 +92,9 @@ Result<void> WorldView::OnGraphicsReady(Renderer& renderer) {
         return uploaded;
     }
     const auto upload = [&renderer](std::string_view label, const MeshData& mesh,
-                                    MeshHandle& target) -> Result<void> {
-        const auto handle = renderer.CreateMesh(label, mesh);
-        if (!handle) {
-            return std::unexpected(handle.error());
-        }
-        target = *handle;
-        return {};
+                                    MeshHandle& target) {
+        target = {}; // Whatever it was, it went with the last renderer.
+        return Replace(renderer, label, mesh, target);
     };
     for (std::size_t kind = 0; kind < kPropKinds; ++kind) {
         const PropMesh mesh = BuildPropMesh(static_cast<PropKind>(kind));
@@ -97,7 +111,33 @@ Result<void> WorldView::OnGraphicsReady(Renderer& renderer) {
     return upload("far-terrain", farMesh_, farTerrain_);
 }
 
+Result<void> WorldView::UseScans(Renderer& renderer, std::span<const MeshData> models) {
+    for (std::size_t kind = 0; kind < kPropKinds; ++kind) {
+        const PropMesh mesh = BuildScannedPropMesh(static_cast<PropKind>(kind), models);
+        if (auto done = Replace(renderer, "prop", mesh.nearby, props_[kind].nearby); !done) {
+            return done;
+        }
+        if (auto done = Replace(renderer, "prop-distant", mesh.distant, props_[kind].distant);
+            !done) {
+            return done;
+        }
+        if (mesh.middle.vertices.empty()) {
+            continue;
+        }
+        if (auto done = Replace(renderer, "prop-middle", mesh.middle, props_[kind].middle); !done) {
+            return done;
+        }
+    }
+    if (auto done = Replace(renderer, "grass", BuildGrassCards(), grassMesh_); !done) {
+        return done;
+    }
+    scanned_ = true;
+    return {};
+}
+
 void WorldView::OnGraphicsLost() noexcept {
+    scanned_ = false;
+    props_ = {};
     chunks_.Clear([](Chunk&) {});
     grass_.Clear([](GrassCell&) {});
 }
@@ -127,11 +167,12 @@ Result<void> WorldView::Stream(Vec3 focus, Renderer& renderer, JobSystem& jobs,
             chunk.terrain = *terrain;
             chunk.bounds = data.bounds;
             for (std::size_t kind = 0; kind < kPropKinds; ++kind) {
-                const auto props = batch(data.props[kind]);
+                const auto props = batch(data.props[kind].instances);
                 if (!props) {
                     return std::unexpected(props.error());
                 }
                 chunk.props[kind] = *props;
+                chunk.blocks[kind] = std::move(data.props[kind].blocks);
             }
             return chunk;
         },
@@ -156,6 +197,78 @@ Result<void> WorldView::Stream(Vec3 focus, Renderer& renderer, JobSystem& jobs,
         [&renderer](GrassCell& cell) { renderer.Destroy(cell.batch.instances); });
 }
 
+WorldView::PropGroup WorldView::GroupProps(CellCoord coord, std::vector<Instance> instances) {
+    constexpr int kSide = static_cast<int>(terrain_chunk::kSize / kBlockSize);
+    const Vec2 corner{static_cast<float>(coord.x) * terrain_chunk::kSize,
+                      static_cast<float>(coord.z) * terrain_chunk::kSize};
+    const auto block = [&](const Instance& instance) {
+        const auto along = [](float value) {
+            return std::clamp(static_cast<int>(value / kBlockSize), 0, kSide - 1);
+        };
+        return (along(instance.position.z - corner.y) * kSide) +
+               along(instance.position.x - corner.x);
+    };
+    // Order within a block stays as it was, so thinning out by count still looks random.
+    std::ranges::stable_sort(instances, {}, block);
+    PropGroup group;
+    for (std::size_t i = 0; i < instances.size();) {
+        std::size_t end = i;
+        while (end < instances.size() && block(instances[end]) == block(instances[i])) {
+            ++end;
+        }
+        const std::span<const Instance> members(instances.data() + i, end - i);
+        Bounds bounds = InstanceBounds(members, 4.0F);
+        bounds.max.y += 10.0F; // Trees are tall.
+        group.blocks.push_back(
+            {static_cast<std::uint32_t>(i), static_cast<std::uint32_t>(members.size()), bounds});
+        i = end;
+    }
+    group.instances = std::move(instances);
+    return group;
+}
+
+void WorldView::ExtractProps(const Chunk& chunk, float distance, RenderScene& scene) const {
+    Bounds all = chunk.bounds;
+    all.min -= Vec3{4.0F, 0.0F, 4.0F};
+    all.max += Vec3{4.0F, 14.0F, 4.0F};
+    for (std::size_t kind = 0; kind < kPropKinds; ++kind) {
+        const PropBatch& batch = chunk.props[kind];
+        const bool shrub = static_cast<PropKind>(kind) == PropKind::Shrub;
+        if (batch.count == 0 || (shrub && distance > kShrubDistance)) {
+            continue;
+        }
+        const PropHandles& meshes = props_[kind];
+        const bool leafy = scanned_ && HasLeafCards(static_cast<PropKind>(kind));
+        const float detailed = leafy ? kCardDistance : kNearPropDistance;
+        // Only decoration thins out with quality. Anything solid always shows.
+        const float density = shrub ? quality_.vegetationDensity : 1.0F;
+        const auto draw = [&](const PropBlock& block, float away) {
+            const bool nearby = away < detailed;
+            const bool cards = leafy && nearby;
+            scene.statics.push_back({.mesh = !nearby                             ? meshes.distant
+                                             : cards && away > kFullCardDistance ? meshes.middle
+                                                                                 : meshes.nearby,
+                                     .instances = batch.instances,
+                                     .first = block.first,
+                                     .count = static_cast<std::uint32_t>(
+                                         std::ceil(static_cast<float>(block.count) * density)),
+                                     .bounds = block.bounds,
+                                     .material = cards ? Material::Foliage : Material::Object,
+                                     .cutout = cards,
+                                     .castsShadow = !shrub || nearby,
+                                     .distantShadowMesh = meshes.distant});
+        };
+        if (distance > detailed && !shrub) {
+            draw({0, batch.count, all}, distance);
+            continue;
+        }
+        const Vec3 eye = scene.camera.position;
+        for (const PropBlock& block : chunk.blocks[kind]) {
+            draw(block, glm::distance(glm::clamp(eye, block.bounds.min, block.bounds.max), eye));
+        }
+    }
+}
+
 void WorldView::Extract(RenderScene& scene) const {
     chunks_.ForEachActive([&](CellCoord, const Chunk& chunk, float distance) {
         scene.statics.push_back({.mesh = chunk.terrain,
@@ -164,27 +277,7 @@ void WorldView::Extract(RenderScene& scene) const {
                                  .material = Material::Terrain,
                                  .castsShadow = true,
                                  .lod = terrain_chunk::LevelFor(distance)});
-        Bounds props = chunk.bounds;
-        props.min -= Vec3{4.0F, 0.0F, 4.0F};
-        props.max += Vec3{4.0F, 14.0F, 4.0F};
-        for (std::size_t kind = 0; kind < kPropKinds; ++kind) {
-            const PropBatch& batch = chunk.props[kind];
-            const bool shrub = static_cast<PropKind>(kind) == PropKind::Shrub;
-            if (batch.count == 0 || (shrub && distance > kShrubDistance)) {
-                continue;
-            }
-            // Only decoration thins out with quality. Anything solid always shows.
-            const float density = shrub ? quality_.vegetationDensity : 1.0F;
-            const bool nearby = distance < kNearPropDistance;
-            scene.statics.push_back({.mesh = nearby ? props_[kind].nearby : props_[kind].distant,
-                                     .instances = batch.instances,
-                                     .count = static_cast<std::uint32_t>(
-                                         std::ceil(static_cast<float>(batch.count) * density)),
-                                     .bounds = props,
-                                     .material = Material::Object,
-                                     .castsShadow = !shrub || nearby,
-                                     .distantShadowMesh = props_[kind].distant});
-        }
+        ExtractProps(chunk, distance, scene);
     });
     grass_.ForEachActive([&](CellCoord, const GrassCell& cell, float) {
         if (cell.batch.count > 0) {

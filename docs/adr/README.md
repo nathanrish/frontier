@@ -10,3 +10,4 @@ ADR-001 to ADR-016 are in the [handover](../handover/04_ADRS.md). Decisions made
 - [ADR-022: One town, one errand, no combat](022-game-content.md)
 - [ADR-023: The page draws text, makes sound and stores saves](023-page-interface-sound-saves.md)
 - [ADR-024: Light effects and computed surface patterns](024-light-effects-and-surface-patterns.md)
+- [ADR-025: Scanned materials and models](025-scanned-materials-and-models.md)

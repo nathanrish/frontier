@@ -69,28 +69,97 @@ fn pattern(kind: u32, p: vec3f, normal: vec3f) -> vec3f {
     }
 }
 
-@fragment
-fn fs_main(in: MeshOutput) -> @location(0) vec4f {
+// Lays an image on the plane a triangle mostly faces, in repeats. The normal is the triangle's own,
+// in object space. Linear in p, so it also maps the screen derivatives of p.
+fn lay(kind: u32, p: vec3f, facing: vec3f) -> vec2f {
+    let side = select(vec2f(p.x, -p.y), vec2f(p.z, -p.y), facing.x > facing.z);
+    let any = select(side, p.xz, facing.y > max(facing.x, facing.z) * 1.1);
+    switch kind {
+        case WOOD: { return any * 0.5; }
+        case SHINGLE: { return p.zx * 0.45; }
+        case BARK: { return side * 0.8; }
+        default: { return any * 0.4; }
+    }
+}
+
+fn tiled_layer(kind: u32) -> u32 {
+    switch kind {
+        case WOOD: { return SCAN_WOOD; }
+        case SHINGLE: { return SCAN_ROOF; }
+        case BARK: { return SCAN_BARK; }
+        default: { return SCAN_ROCK; }
+    }
+}
+
+fn surface(in: MeshOutput) -> vec4f {
     let detail = detail_at(in.world);
+    let world_x = dpdx(in.world);
+    let world_y = dpdy(in.world);
+    let local_x = dpdx(in.local);
+    let local_y = dpdy(in.local);
+    let own_x = dpdx(in.uv);
+    let own_y = dpdy(in.uv);
+
+    let own_image = in.kind >= FIRST_SCANNED;
+    let tiled = in.kind == WOOD || in.kind == SHINGLE || in.kind == STONE || in.kind == BARK;
+    let scanned = frame.surfaces.x > 0.0 && (own_image || (tiled && detail > 0.0));
+
     var look = vec3f(1.0, 0.0, 0.8);
-    if (in.kind == LEAF || (detail > 0.0 && in.kind != 0u)) {
+    if (!scanned && !own_image && (in.kind == LEAF || (detail > 0.0 && in.kind != 0u))) {
         look = pattern(in.kind, in.local, in.normal);
     }
     let flat_normal = normalize(in.normal);
-    let normal = relief(flat_normal, in.world, look.y * detail);
+    let bumped = relief(flat_normal, in.world, look.y * detail);
     if (in.color.a < -0.5) {
         return vec4f(apply_fog(in.color.rgb * 2.2, in.world), 1.0);
     }
     var s: Surface;
     s.albedo = in.color.rgb * mix(1.0, look.x, select(detail, 1.0, in.kind == LEAF));
-    s.normal = normal;
+    s.normal = bumped;
     s.roughness = look.z;
     s.reflectance = 0.04;
     s.translucency = select(0.0, 0.35, in.color.a > 0.0);
+    if (scanned) {
+        let facing = abs(cross(local_x, local_y));
+        let layer = select(tiled_layer(in.kind), in.kind - 1u, own_image);
+        let uv = select(lay(in.kind, in.local, facing), in.uv, own_image);
+        let dx = select(lay(in.kind, local_x, facing), own_x, own_image);
+        let dy = select(lay(in.kind, local_y, facing), own_y, own_image);
+        // World directions of the image's axes, from how both change across the screen.
+        let across = cross(world_y, flat_normal);
+        let along = cross(flat_normal, world_x);
+        let u_axis = across * dx.x + along * dy.x;
+        let v_axis = across * dx.y + along * dy.y;
+        // Both axes flip together with the triangle's facing on screen.
+        let mirrored = sign(dot(world_x, across));
+        let size = mirrored * inverseSqrt(max(max(dot(u_axis, u_axis), dot(v_axis, v_axis)), 1e-24));
+        let scan = read_scan(layer, uv, dx, dy, u_axis * size, v_axis * size);
+        let amount = select(detail, 1.0, own_image);
+        s.albedo = in.color.rgb * mix(vec3f(1.0), scan.tone, amount);
+        s.roughness = select(mix(0.8, scan.roughness, amount), 0.95, in.kind >= FIRST_CARD);
+        if (in.kind < FIRST_CARD) {
+            s.normal = normalize(flat_normal + scan.slope * amount);
+        }
+    }
     if (in.kind == GLASS) {
         s.albedo *= 0.35;
         s.roughness = 0.07;
         s.reflectance = 0.10;
     }
     return vec4f(apply_fog(shade(s, in.world), in.world), 1.0);
+}
+
+@fragment
+fn fs_main(in: MeshOutput) -> @location(0) vec4f {
+    return surface(in);
+}
+
+@fragment
+fn fs_foliage(in: MeshOutput) -> @location(0) vec4f {
+    let layer = max(in.kind, FIRST_SCANNED) - 1u;
+    let alpha = textureSample(scan_colors, scan_sampler, in.uv, layer).a;
+    if (in.kind >= FIRST_CARD && alpha < 0.5) {
+        discard; // Before the lighting, which costs far more.
+    }
+    return surface(in);
 }

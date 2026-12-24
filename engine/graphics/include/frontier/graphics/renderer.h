@@ -45,6 +45,20 @@ struct PointLight {
 };
 inline constexpr std::size_t kMaxPointLights = 8;
 
+/// Scanned images for surfaces, one layer per kind. The order matches tools/pack_assets.py and
+/// shaders/scans.wgsl.
+inline constexpr std::uint32_t kScanLayers = 13;
+inline constexpr std::uint32_t kScanColorSize = 1024;
+inline constexpr std::uint32_t kScanDetailSize = 512;
+/// Bytes of a square four-byte image with all its smaller copies, largest first.
+[[nodiscard]] constexpr std::size_t MipChainBytes(std::uint32_t size) noexcept {
+    std::size_t pixels = 0;
+    for (; size > 0; size /= 2) {
+        pixels += std::size_t{size} * size;
+    }
+    return pixels * 4;
+}
+
 enum class Material : std::uint8_t {
     Terrain,    ///< World-space mesh, no instances.
     FarTerrain, ///< As Terrain, hidden near the camera.
@@ -56,12 +70,14 @@ enum class Material : std::uint8_t {
 struct StaticDraw {
     MeshHandle mesh;
     InstancesHandle instances; ///< Ignored for terrain materials.
+    std::uint32_t first{0};    ///< Index of the first instance to draw.
     std::uint32_t count{1};
     Bounds bounds;
     Material material{Material::Object};
+    bool cutout{false}; ///< Casts shadows in the shape of its image.
     bool castsShadow{true};
     std::uint8_t lod{0};          ///< For terrain: picks the shared index buffer.
-    MeshHandle distantShadowMesh; ///< Optional simpler mesh for the widest shadow cascade.
+    MeshHandle distantShadowMesh; ///< Optional simpler mesh for all but the nearest cascade.
 };
 
 /// Instances that change every frame, uploaded when drawn.
@@ -120,6 +136,13 @@ public:
     void Destroy(MeshHandle handle);
     void Destroy(InstancesHandle handle);
 
+    /// Hands over one layer of scanned images as mip chains: colour as sRGB with transparency, and
+    /// normal x, normal y and roughness. Surfaces switch over once every layer has arrived; until
+    /// then they use computed patterns. Call between frames.
+    [[nodiscard]] Result<void> SetScan(std::uint32_t layer, std::span<const std::byte> color,
+                                       std::span<const std::byte> detail);
+    [[nodiscard]] bool ScansReady() const noexcept { return scansReady_; }
+
     [[nodiscard]] SurfaceExtent SceneExtent() const noexcept { return sceneExtent_; }
 
 private:
@@ -163,6 +186,10 @@ private:
     [[nodiscard]] Result<Target> CreateTarget(std::string_view label, SurfaceExtent extent);
     [[nodiscard]] Result<rhi::TextureSetHandle>
     CreateSet(std::initializer_list<rhi::TextureBinding> bindings);
+    [[nodiscard]] Result<void> CreateScanTextures(std::uint32_t colorSize,
+                                                  std::uint32_t detailSize);
+    /// What terrain and objects read: the shadow atlas and the scans.
+    [[nodiscard]] Result<void> RebuildSurfaceSet();
     /// The light pass reads the shadow atlas and the scene depth, so it follows both.
     [[nodiscard]] Result<void> RebuildLightSet();
     [[nodiscard]] Result<void> DrawScreen(std::string_view label, const Target& target,
@@ -176,7 +203,8 @@ private:
     [[nodiscard]] Result<void> DrawScene(const RenderScene& scene, const Mat4& viewProjection,
                                          rhi::TransientSlice uniforms);
     [[nodiscard]] Result<void> DrawStatic(const StaticDraw& draw, rhi::PipelineHandle pipeline,
-                                          rhi::TransientSlice uniforms, bool shadow);
+                                          rhi::TransientSlice uniforms,
+                                          rhi::TextureSetHandle textures);
     [[nodiscard]] Result<void> DrawBatches(rhi::PipelineHandle pipeline,
                                            rhi::TransientSlice uniforms, bool shadow);
 
@@ -202,6 +230,7 @@ private:
     rhi::PipelineHandle shadowTerrain_;
     rhi::PipelineHandle shadowObject_;
     rhi::PipelineHandle shadowFoliage_;
+    rhi::PipelineHandle shadowCutout_;
 
     Target sceneColor_;
     Target lightRaw_;
@@ -216,6 +245,12 @@ private:
     rhi::TextureSetHandle lightBlurSet_;
     rhi::TextureSetHandle composeSet_;
     rhi::TextureSetHandle shadowSet_;
+    rhi::TextureHandle scanColor_;
+    rhi::TextureHandle scanDetail_;
+    rhi::TextureSetHandle surfaceSet_;
+    rhi::TextureSetHandle cutoutSet_;
+    std::uint32_t scansLoaded_{0}; ///< One bit per layer.
+    bool scansReady_{false};
 
     SurfaceExtent surface_;
     SurfaceExtent sceneExtent_;
@@ -223,6 +258,7 @@ private:
     std::uint32_t atlasSize_{0};
     std::array<float, kCascades> cascadeEnds_{};
     std::vector<PreparedBatch> batches_;
+    std::vector<const StaticDraw*> ordered_;
     RenderStats stats_;
 };
 

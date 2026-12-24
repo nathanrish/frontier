@@ -9,7 +9,7 @@
 - Terrain is a pure function of position. Chunks are 128 m, share one vertex grid across four levels of detail, and hide cracks with skirts. A coarse mesh of the whole map covers the distance.
 - One generic `CellStreamer` runs terrain, grass and later physics. Cells build on background workers, and the main thread only uploads, at most two per frame.
 - Solid objects never depend on the quality setting. Only decoration thins out, so gameplay is the same on every machine.
-- All art is generated in code. There are no downloaded models, textures or sounds.
+- All art is generated in code. There are no downloaded models, textures or sounds. Changed for images and models by [ADR-025](025-scanned-materials-and-models.md).
 
 **Consequences**
 

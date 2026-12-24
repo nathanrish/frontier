@@ -13,6 +13,7 @@ constexpr Vec3 kOakLeaves{0.085F, 0.112F, 0.030F};
 constexpr Vec3 kDeadWood{0.280F, 0.230F, 0.180F};
 constexpr Vec3 kCactus{0.130F, 0.200F, 0.085F};
 constexpr Vec3 kStone{0.300F, 0.265F, 0.225F};
+constexpr Vec3 kScannedBark{0.150F, 0.118F, 0.088F};
 constexpr Vec3 kSage{0.150F, 0.158F, 0.082F};
 
 /// Foliage looks softer when lit as a rounded mass rather than facet by facet.
@@ -24,8 +25,8 @@ void RoundNormals(MeshData& mesh, std::size_t firstVertex, const Vec3& center, f
         const Vec3 face = glm::normalize(glm::cross(b - a, c - a));
         for (std::size_t j = i; j < i + 3; ++j) {
             const Vec3 outward = glm::normalize(mesh.vertices[j].position - center);
-            mesh.vertices[j].normal =
-                PackNormal(glm::normalize(glm::mix(face, outward, amount)), SurfaceKind::Leaf);
+            mesh.vertices[j].normal = PackNormal(glm::normalize(glm::mix(face, outward, amount))) |
+                                      (mesh.vertices[j].normal & 0xFF000000U);
         }
     }
 }
@@ -201,6 +202,161 @@ MeshData Cactus(int sides) {
     return mesh;
 }
 
+/// Corners of a picture in the foliage or grass image.
+struct Picture {
+    Vec2 topLeft;
+    Vec2 bottomRight;
+};
+constexpr Picture Cell(int column, int row) {
+    // A small margin keeps neighbours out of the smaller copies.
+    const Vec2 corner = Vec2{static_cast<float>(column), static_cast<float>(row)} * 0.5F;
+    return {corner + 0.008F, corner + 0.492F};
+}
+constexpr Picture kNeedleBough = Cell(0, 1);
+constexpr Picture kNarrowSpray = Cell(1, 1);
+
+/// A picture standing on its stem, bent at the middle so that it has some depth.
+void LeafCard(MeshBuilder& builder, const Vec3& stem, const Vec3& tip, const Vec3& outward,
+              float width, const Picture& picture, float bend) {
+    const Vec3 along = tip - stem;
+    const Vec3 across = glm::cross(along, outward);
+    const float length = glm::length(across);
+    if (length < 1e-5F) {
+        return;
+    }
+    const Vec3 side = across * (width * 0.5F / length);
+    if (bend == 0.0F) {
+        builder.Card(stem - side, stem + side, tip + side, tip - side, picture.topLeft,
+                     picture.bottomRight);
+        return;
+    }
+    const Vec3 middle = stem + (along * 0.5F) + (outward * (glm::length(along) * bend));
+    const float halfway = (picture.topLeft.y + picture.bottomRight.y) * 0.5F;
+    builder.Card(stem - side, stem + side, middle + side, middle - side,
+                 {picture.topLeft.x, halfway}, picture.bottomRight);
+    builder.Card(middle - side, middle + side, tip + side, tip - side, picture.topLeft,
+                 {picture.bottomRight.x, halfway});
+}
+
+/// Leaf sprays all over a rounded mass, growing outwards and up.
+void LeafCards(MeshBuilder& builder, Random& random, const Vec3& center, const Vec3& radii,
+               const Vec3& color, int count, float size, float sway, bool narrow, bool full) {
+    for (int i = 0; i < count; ++i) {
+        const float y = 1.0F - (1.75F * (static_cast<float>(i) + 0.5F) / static_cast<float>(count));
+        const float ring = std::sqrt(std::max(0.0F, 1.0F - (y * y)));
+        const float angle = (static_cast<float>(i) * 2.39996F) + random.Range(-0.3F, 0.3F);
+        const Vec3 out{std::cos(angle) * ring, y, std::sin(angle) * ring};
+        const Vec3 jitter{random.Range(-1.0F, 1.0F), random.Range(-0.4F, 1.0F),
+                          random.Range(-1.0F, 1.0F)};
+        const Vec3 grow = glm::normalize((out * 0.55F) + (jitter * 0.9F));
+        const Vec3 at = center + (out * radii * random.Range(0.45F, 1.18F));
+        const float length = size * random.Range(0.8F, 1.25F);
+        builder.SetColor(color * random.Range(0.75F, 1.25F) * (0.84F + (0.24F * y)), sway);
+        const Vec3 facing = glm::normalize(out + (jitter * 0.3F) + Vec3{0.0F, 0.02F, 0.0F});
+        LeafCard(builder, at - (grow * length * 0.4F), at + (grow * length * 0.6F), facing, length,
+                 narrow ? kNarrowSpray : Cell(i % 2, 0), full ? 0.12F : 0.0F);
+    }
+}
+
+/// Full trees are for close up. The others have fewer, flat and larger cards.
+MeshData CardPine(bool full) {
+    MeshBuilder builder;
+    builder.SetColor(kScannedBark);
+    builder.SetSurface(SurfaceKind::Bark);
+    builder.Cylinder({0.0F, -0.4F, 0.0F}, 9.6F, 0.27F, 0.04F, full ? 8 : 4);
+    MeshData mesh = builder.Take();
+    SmoothNormals(mesh);
+    builder.SetSurface(SurfaceKind::LeafCard);
+    Random random(61);
+    const int whorls = full ? 15 : 10;
+    for (int i = 0; i < whorls; ++i) {
+        const float t = static_cast<float>(i) / static_cast<float>(whorls);
+        const float reach = (2.55F * std::pow(1.0F - t, 0.8F)) + 0.25F;
+        const int count = full ? 8 - (i / 4) : 6 - (i / 4);
+        for (int k = 0; k < count; ++k) {
+            const float angle = (static_cast<float>(k) + random.Range(-0.3F, 0.3F)) *
+                                    (2.0F * std::numbers::pi_v<float> / static_cast<float>(count)) +
+                                (static_cast<float>(i) * 1.7F);
+            const Vec3 out{std::cos(angle), 0.0F, std::sin(angle)};
+            const float length = reach * random.Range(0.8F, 1.15F);
+            const Vec3 root{0.0F, 1.7F + (t * 8.2F) + random.Range(-0.2F, 0.2F), 0.0F};
+            const Vec3 tip =
+                root + (out * length) - Vec3{0.0F, length * random.Range(0.18F, 0.45F), 0.0F};
+            const float roll = random.Range(-0.35F, 0.35F);
+            const Vec3 up = glm::normalize((out * 0.3F) + Vec3{-out.z * roll, 1.0F, out.x * roll});
+            builder.SetColor(kPineNeedles * random.Range(0.9F, 1.5F) * (0.85F + (0.3F * t)),
+                             0.08F + (0.14F * t));
+            LeafCard(builder, root, tip, up, length * (full ? 0.95F : 1.15F), kNeedleBough,
+                     full ? 0.06F : 0.0F);
+        }
+    }
+    builder.SetColor(kPineNeedles * 1.5F, 0.24F);
+    for (const Vec3& side : {Vec3{1.0F, 0.0F, 0.0F}, Vec3{0.0F, 0.0F, 1.0F}}) {
+        LeafCard(builder, {0.0F, 8.7F, 0.0F}, {0.0F, 10.6F, 0.0F}, side, 0.9F, kNeedleBough, 0.0F);
+    }
+    MeshData needles = builder.Take();
+    RoundNormals(needles, 0, {0.0F, 3.0F, 0.0F}, 0.6F);
+    Append(mesh, needles);
+    return mesh;
+}
+
+MeshData CardOak(bool full) {
+    MeshBuilder builder;
+    builder.SetColor(kScannedBark);
+    builder.SetSurface(SurfaceKind::Bark);
+    const Vec3 fork{0.1F, 2.5F, 0.0F};
+    builder.Limb({0.0F, -0.4F, 0.0F}, fork, 0.40F, 0.27F, full ? 9 : 5);
+    for (const Vec3& end : {Vec3{1.7F, 5.0F, 0.5F}, Vec3{-1.5F, 5.2F, -0.7F},
+                            Vec3{0.1F, 5.8F, 1.2F}, Vec3{0.2F, 6.6F, -0.3F}}) {
+        builder.Limb(fork, end, 0.19F, 0.05F, full ? 6 : 3);
+    }
+    MeshData mesh = builder.Take();
+    SmoothNormals(mesh);
+    struct Crown {
+        Vec3 center;
+        Vec3 radii;
+        float shade;
+    };
+    Random random(83);
+    for (const Crown& crown : {Crown{{2.0F, 4.7F, 0.6F}, {1.7F, 1.1F, 1.6F}, 0.95F},
+                               Crown{{-1.9F, 5.2F, -0.9F}, {1.8F, 1.2F, 1.7F}, 1.05F},
+                               Crown{{0.0F, 5.9F, 1.7F}, {1.7F, 1.2F, 1.5F}, 1.15F},
+                               Crown{{0.4F, 7.0F, -0.5F}, {1.6F, 1.1F, 1.6F}, 1.0F}}) {
+        builder.SetSurface(SurfaceKind::LeafCard);
+        LeafCards(builder, random, crown.center, crown.radii, kOakLeaves * crown.shade,
+                  full ? 84 : 42, full ? 1.45F : 1.85F, 0.14F, false, full);
+        MeshData part = builder.Take();
+        RoundNormals(part, 0, crown.center - Vec3{0.0F, 1.0F, 0.0F}, 0.75F);
+        Append(mesh, part);
+    }
+    return mesh;
+}
+
+MeshData CardShrub(bool full) {
+    MeshBuilder builder;
+    builder.SetSurface(SurfaceKind::LeafCard);
+    Random random(29);
+    for (int i = 0; i < 4; ++i) {
+        const float angle = 1.5708F * static_cast<float>(i);
+        const float size = random.Range(0.32F, 0.46F);
+        LeafCards(builder, random, {std::cos(angle) * 0.32F, size * 0.6F, std::sin(angle) * 0.32F},
+                  Vec3{size}, kSage * 1.3F, full ? 13 : 6, full ? 0.62F : 0.80F, 0.04F, true, full);
+    }
+    MeshData mesh = builder.Take();
+    RoundNormals(mesh, 0, {0.0F, -0.1F, 0.0F}, 0.7F);
+    return mesh;
+}
+
+MeshData Resized(MeshData mesh, SurfaceKind kind, const Vec3& color, const Vec3& scale,
+                 const Vec3& offset) {
+    SetSurface(mesh, kind);
+    for (Vertex& vertex : mesh.vertices) {
+        vertex.position = (vertex.position * scale) + offset;
+        vertex.color = PackColor(color, 0.0F);
+    }
+    return mesh;
+}
+
 MeshData Boulder(int detail) {
     MeshBuilder builder;
     builder.SetColor(kStone);
@@ -235,12 +391,12 @@ MeshData Shrub(int blobs, int detail) {
 
 PropMesh BuildPropMesh(PropKind kind) {
     switch (kind) {
-    case PropKind::Pine: return {Pine(5, 9, true), Pine(4, 7, false)};
-    case PropKind::Oak: return {Oak(1), Oak(0)};
-    case PropKind::DeadTree: return {DeadTree(6), DeadTree(3)};
-    case PropKind::Cactus: return {Cactus(8), Cactus(4)};
-    case PropKind::Boulder: return {Boulder(2), Boulder(0)};
-    case PropKind::Shrub: return {Shrub(4, 0), Shrub(1, 0)};
+    case PropKind::Pine: return {Pine(5, 9, true), Pine(4, 7, false), {}};
+    case PropKind::Oak: return {Oak(1), Oak(0), {}};
+    case PropKind::DeadTree: return {DeadTree(6), DeadTree(3), {}};
+    case PropKind::Cactus: return {Cactus(8), Cactus(4), {}};
+    case PropKind::Boulder: return {Boulder(2), Boulder(0), {}};
+    case PropKind::Shrub: return {Shrub(4, 0), Shrub(1, 0), {}};
     case PropKind::Count: break;
     }
     return {};
@@ -277,6 +433,63 @@ MeshData BuildGrassMesh() {
         vertex.color = PackColor({channel(0), channel(8), channel(16)}, 0.004F + (0.17F * t * t));
     }
     return mesh;
+}
+
+PropMesh BuildScannedPropMesh(PropKind kind, std::span<const MeshData> models) {
+    const auto boulder = [&](ScannedModel model) {
+        return Resized(models[static_cast<std::size_t>(model)], SurfaceKind::ScannedBoulder, kStone,
+                       {0.88F, 1.45F, 1.6F}, {-0.07F, -0.12F, 0.0F});
+    };
+    switch (kind) {
+    case PropKind::Pine: return {CardPine(true), Pine(4, 7, false), CardPine(false)};
+    case PropKind::Oak: return {CardOak(true), Oak(0), CardOak(false)};
+    case PropKind::Shrub: return {CardShrub(true), Shrub(1, 0), CardShrub(false)};
+    case PropKind::Boulder:
+        return {boulder(ScannedModel::Boulder), boulder(ScannedModel::DistantBoulder), {}};
+    default: return BuildPropMesh(kind);
+    }
+}
+
+MeshData BuildGrassCards() {
+    MeshBuilder builder;
+    builder.SetSurface(SurfaceKind::GrassCard);
+    Random random(7);
+    for (int i = 0; i < 3; ++i) {
+        const float angle = (static_cast<float>(i) * 2.094F) + random.Range(-0.3F, 0.3F);
+        const Vec3 side{std::cos(angle), 0.0F, std::sin(angle)};
+        const Vec3 ahead{-side.z, 0.0F, side.x};
+        const Vec3 root = (ahead * random.Range(-0.28F, 0.28F)) - Vec3{0.0F, 0.05F, 0.0F};
+        const Vec3 top = root + Vec3{0.0F, random.Range(0.50F, 0.78F), 0.0F} +
+                         (ahead * random.Range(-0.16F, 0.16F));
+        const Vec3 half = side * random.Range(0.36F, 0.50F);
+        builder.SetColor(
+            glm::mix(Vec3{0.185F, 0.190F, 0.060F}, Vec3{0.355F, 0.275F, 0.115F}, random.Unit()));
+        const Picture tuft = Cell(i % 2, (i / 2) % 2);
+        builder.Card(root - half, root + half, top + half, top - half, tuft.topLeft,
+                     tuft.bottomRight);
+    }
+    MeshData mesh = builder.Take();
+    for (Vertex& vertex : mesh.vertices) {
+        const float t = std::clamp(vertex.position.y / 0.7F, 0.0F, 1.0F);
+        vertex.normal = PackNormal({0.0F, 1.0F, 0.0F}, SurfaceKind::GrassCard);
+        const auto channel = [&](unsigned shift) {
+            return static_cast<float>((vertex.color >> shift) & 0xFFU) / 255.0F *
+                   (0.55F + (0.65F * t));
+        };
+        vertex.color = PackColor({channel(0), channel(8), channel(16)}, 0.004F + (0.17F * t * t));
+    }
+    return mesh;
+}
+
+MeshData FitScannedModel(ScannedModel model, std::span<const MeshData> models) {
+    const MeshData& source = models[static_cast<std::size_t>(model)];
+    const bool crate = model == ScannedModel::Crate;
+    const Vec3 size = crate ? Vec3{0.80F} : Vec3{0.66F, 0.90F, 0.66F};
+    const Bounds bounds = source.ComputeBounds();
+    const Vec3 scale = size / (bounds.max - bounds.min);
+    return Resized(source, crate ? SurfaceKind::ScannedCrate : SurfaceKind::ScannedBarrel,
+                   crate ? Vec3{0.235F, 0.150F, 0.090F} : Vec3{0.190F, 0.115F, 0.068F}, scale,
+                   (bounds.min + bounds.max) * scale * -0.5F);
 }
 
 } // namespace frontier

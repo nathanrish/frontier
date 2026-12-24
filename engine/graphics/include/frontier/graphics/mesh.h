@@ -1,8 +1,11 @@
 #pragma once
 
+#include "frontier/core/error.h"
 #include "frontier/core/math.h"
 
+#include <cstddef>
 #include <cstdint>
+#include <span>
 #include <vector>
 
 namespace frontier {
@@ -17,7 +20,14 @@ enum class SurfaceKind : std::uint8_t {
     Cloth,
     Hide,
     Glass,
-    Bark
+    Bark,
+    // From here on a scanned image is laid out by the mesh's own texture coordinates. Order and
+    // offset match the image layers.
+    ScannedCrate,
+    ScannedBarrel,
+    ScannedBoulder,
+    LeafCard, ///< Cut out along the image's transparency, as is GrassCard.
+    GrassCard
 };
 
 /// Snorm8x4 from a direction; w holds the kind of surface.
@@ -25,13 +35,17 @@ enum class SurfaceKind : std::uint8_t {
 /// Unorm8x4 from components in [0, 1].
 [[nodiscard]] std::uint32_t PackColor(const Vec3& color, float alpha);
 
+/// Unorm16x2 from texture coordinates in [0, 1], with v pointing down the image.
+[[nodiscard]] std::uint32_t PackUv(const Vec2& uv);
+
 /// Albedo is linear. Its alpha is the wind sway weight for objects, and rockiness for terrain.
 struct Vertex {
     Vec3 position{0.0F};
     std::uint32_t normal{0};
     std::uint32_t color{0};
+    std::uint32_t uv{0}; ///< Unorm16x2. Only scanned surfaces use it.
 };
-static_assert(sizeof(Vertex) == 20);
+static_assert(sizeof(Vertex) == 24);
 
 /// Placement of one copy of a mesh.
 struct Instance {
@@ -52,6 +66,10 @@ struct MeshData {
     [[nodiscard]] Bounds ComputeBounds() const;
 };
 
+/// Reads the models packed by tools/pack_assets.py: for each, a vertex and an index count, then the
+/// vertices, then the indices. Fails on anything malformed.
+[[nodiscard]] Result<std::vector<MeshData>> ParseModels(std::span<const std::byte> file);
+
 /// Changes the kind of surface of a whole mesh.
 void SetSurface(MeshData& mesh, SurfaceKind kind);
 
@@ -70,6 +88,9 @@ public:
 
     void Triangle(const Vec3& a, const Vec3& b, const Vec3& c);
     void Quad(const Vec3& a, const Vec3& b, const Vec3& c, const Vec3& d);
+    /// A quad showing part of an image. a and b are its bottom corners, c and d the top ones.
+    void Card(const Vec3& a, const Vec3& b, const Vec3& c, const Vec3& d, const Vec2& uvTopLeft,
+              const Vec2& uvBottomRight);
     void Box(const Vec3& center, const Vec3& size);
     /// Vertical tapered prism with caps. A zero top radius makes a cone.
     void Cylinder(const Vec3& base, float height, float bottomRadius, float topRadius, int sides);

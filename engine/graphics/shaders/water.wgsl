@@ -35,7 +35,7 @@ fn fs_main(in: WaterOutput) -> @location(0) vec4f {
     let fresnel = 0.03 + 0.97 * pow(1.0 - max(dot(view, normal), 0.0), 5.0);
     let bounce = reflect(-view, normal);
     let reflection = sky_gradient(normalize(vec3f(bounce.x, abs(bounce.y) + 0.02, bounce.z)));
-    let visibility = sun_visibility(in.world, vec3f(0.0, 1.0, 0.0));
+    let visibility = sun_visibility(in.world, vec3f(0.0, 1.0, 0.0), true);
     let half_vector = normalize(view + frame.sun_direction.xyz);
     let sparkle = pow(max(dot(normal, half_vector), 0.0), 240.0) * 6.0
         * (1.0 - frame.sun_direction.w) * visibility;

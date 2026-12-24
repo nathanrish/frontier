@@ -101,6 +101,8 @@ public:
     [[nodiscard]] EngineState State() const noexcept { return state_; }
     [[nodiscard]] TelemetrySnapshot Snapshot() const;
     [[nodiscard]] rhi::IDevice* Device() noexcept { return device_.get(); }
+    /// Null while there is no working device.
+    [[nodiscard]] Renderer* GetRenderer() noexcept { return renderer_.get(); }
 
 private:
     static constexpr std::uint32_t kMaxConsecutiveRecoveries = 3;
