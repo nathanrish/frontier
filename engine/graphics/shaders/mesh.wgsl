@@ -1,6 +1,6 @@
 struct MeshVertex {
     @location(0) position: vec3f,
-    @location(1) normal: vec4f,
+    @location(1) normal: vec4f,     // w holds the kind of surface, see mesh.h
     @location(2) color: vec4f,      // rgb albedo, a wind sway weight
 }
 
@@ -16,6 +16,8 @@ struct MeshOutput {
     @location(0) world: vec3f,
     @location(1) normal: vec3f,
     @location(2) color: vec4f,
+    @location(3) local: vec3f,      // metres, in the object's own space
+    @location(4) @interpolate(flat) kind: u32,
 }
 
 fn rotate(q: vec4f, v: vec3f) -> vec3f {
@@ -45,6 +47,8 @@ fn vs_main(vertex: MeshVertex, instance: MeshInstance) -> MeshOutput {
     out.world = place(vertex, instance);
     out.clip = frame.view_projection * vec4f(out.world, 1.0);
     out.normal = rotate(instance.rotation, vertex.normal.xyz / max(instance.scale, vec3f(0.001)));
+    out.local = vertex.position * instance.scale;
+    out.kind = u32(round(max(vertex.normal.w, 0.0) * 127.0 / 8.0));
     // Glowing things carry a negative alpha to the fragment shader.
     let glowing = instance.tint.a > 0.6 && instance.tint.a < 0.9;
     out.color = vec4f(vertex.color.rgb * instance.tint.rgb * 2.0, select(vertex.color.a, -1.0, glowing));

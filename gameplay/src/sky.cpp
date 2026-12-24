@@ -55,7 +55,7 @@ Environment EvaluateEnvironment(double hour, const Weather& weather, double seco
     env.skyHorizon =
         glm::mix(env.skyHorizon, Vec3{0.92F, 0.95F, 1.0F} * level * gloom, grey * 0.85F);
     env.ambientGround = glm::mix(Vec3{0.008F, 0.009F, 0.012F}, Vec3{0.190F, 0.150F, 0.105F}, day);
-    env.ambientGround += Vec3{0.050F, 0.036F, 0.032F} * low;
+    env.ambientGround += Vec3{0.105F, 0.080F, 0.070F} * low;
 
     const float night = 1.0F - Smoothstep(-0.32F, -0.12F, sun.y);
     env.stars = night * (1.0F - cover) * 0.8F;

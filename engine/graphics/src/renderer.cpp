@@ -28,9 +28,10 @@ struct FrameUniforms {
 };
 static_assert(sizeof(FrameUniforms) == (5 * 64) + (25 * 16));
 
-/// Mirrors `Post` in shaders/post.wgsl.
+/// Mirrors `Post` in shaders/post.wgsl. Bloom passes use only the texel size.
 struct PostUniforms {
     Vec4 texel;
+    Vec4 glow{0.0F};
 };
 
 template <typename T>
@@ -47,6 +48,18 @@ constexpr std::array kInstanceAttributes{
     rhi::VertexAttribute{rhi::VertexFormat::Float32x3, offsetof(Instance, scale), 4},
     rhi::VertexAttribute{rhi::VertexFormat::Float32x4, offsetof(Instance, rotation), 5},
     rhi::VertexAttribute{rhi::VertexFormat::Unorm8x4, offsetof(Instance, tint), 6}};
+
+constexpr float kBloomShare = 0.07F;
+
+SurfaceExtent Shrink(SurfaceExtent extent, std::uint32_t by) {
+    return {std::max(1U, (extent.width + by - 1) / by),
+            std::max(1U, (extent.height + by - 1) / by)};
+}
+
+PostUniforms TexelOf(SurfaceExtent extent) {
+    return {.texel = {1.0F / static_cast<float>(extent.width),
+                      1.0F / static_cast<float>(extent.height), 0.0F, 0.0F}};
+}
 
 bool IsTerrain(Material material) {
     return material == Material::Terrain || material == Material::FarTerrain;
@@ -68,8 +81,8 @@ Renderer::~Renderer() {
     device_.Destroy(shadowSet_);
     device_.Destroy(shadowAtlas_);
     for (const rhi::PipelineHandle pipeline :
-         {terrain_, farTerrain_, object_, foliage_, sky_, water_, post_, shadowTerrain_,
-          shadowObject_, shadowFoliage_}) {
+         {terrain_, farTerrain_, object_, foliage_, sky_, water_, post_, light_, lightBlur_,
+          compose_, bloomDown_, bloomUp_, shadowTerrain_, shadowObject_, shadowFoliage_}) {
         device_.Destroy(pipeline);
     }
 }
@@ -97,6 +110,12 @@ Result<void> Renderer::CreatePipelines() {
     const std::span<const rhi::VertexStream> single(instanced.data(), 1);
     static constexpr std::array kShadowSlot{rhi::TextureSlot::ShadowMap};
     static constexpr std::array kColorSlot{rhi::TextureSlot::Color};
+    static constexpr std::array kTwoColors{rhi::TextureSlot::Color, rhi::TextureSlot::Color};
+    static constexpr std::array kShadowAndDepth{rhi::TextureSlot::ShadowMap,
+                                                rhi::TextureSlot::Depth};
+    static constexpr std::array kColorAndDepth{rhi::TextureSlot::Color, rhi::TextureSlot::Depth};
+    static constexpr std::array kTwoColorsAndDepth{rhi::TextureSlot::Color, rhi::TextureSlot::Color,
+                                                   rhi::TextureSlot::Depth};
 
     rhi::PipelineDesc terrain{.label = "terrain",
                               .wgsl = shaders::kTerrain,
@@ -131,11 +150,36 @@ Result<void> Renderer::CreatePipelines() {
 
     const rhi::PipelineDesc post{.label = "post",
                                  .wgsl = shaders::kPost,
-                                 .textures = kColorSlot,
+                                 .textures = kTwoColors,
                                  .uniformSize = sizeof(PostUniforms),
                                  .color = rhi::ColorTarget::Surface,
                                  .depth = rhi::DepthMode::None,
                                  .cullBack = false};
+
+    const rhi::PipelineDesc light{.label = "light",
+                                  .wgsl = shaders::kLight,
+                                  .textures = kShadowAndDepth,
+                                  .uniformSize = sizeof(FrameUniforms),
+                                  .depth = rhi::DepthMode::None,
+                                  .cullBack = false};
+    rhi::PipelineDesc lightBlur = light;
+    lightBlur.label = "light-blur";
+    lightBlur.wgsl = shaders::kLightBlur;
+    lightBlur.textures = kColorAndDepth;
+    rhi::PipelineDesc compose = light;
+    compose.label = "compose";
+    compose.wgsl = shaders::kCompose;
+    compose.textures = kTwoColorsAndDepth;
+    rhi::PipelineDesc bloomDown = light;
+    bloomDown.label = "bloom-down";
+    bloomDown.wgsl = shaders::kBloom;
+    bloomDown.fragmentEntry = "fs_down";
+    bloomDown.textures = kColorSlot;
+    bloomDown.uniformSize = sizeof(PostUniforms);
+    rhi::PipelineDesc bloomUp = bloomDown;
+    bloomUp.label = "bloom-up";
+    bloomUp.fragmentEntry = "fs_up";
+    bloomUp.textures = kTwoColors;
 
     rhi::PipelineDesc shadowObject{.label = "shadow-object",
                                    .wgsl = shaders::kShadow,
@@ -159,8 +203,11 @@ Result<void> Renderer::CreatePipelines() {
     for (const Request& request :
          {Request{&terrain_, &terrain}, Request{&farTerrain_, &farTerrain},
           Request{&object_, &object}, Request{&foliage_, &foliage}, Request{&water_, &water},
-          Request{&sky_, &sky}, Request{&post_, &post}, Request{&shadowObject_, &shadowObject},
-          Request{&shadowFoliage_, &shadowFoliage}, Request{&shadowTerrain_, &shadowTerrain}}) {
+          Request{&sky_, &sky}, Request{&post_, &post}, Request{&light_, &light},
+          Request{&lightBlur_, &lightBlur}, Request{&compose_, &compose},
+          Request{&bloomDown_, &bloomDown}, Request{&bloomUp_, &bloomUp},
+          Request{&shadowObject_, &shadowObject}, Request{&shadowFoliage_, &shadowFoliage},
+          Request{&shadowTerrain_, &shadowTerrain}}) {
         const auto pipeline = device_.CreatePipeline(*request.desc);
         if (!pipeline) {
             return std::unexpected(pipeline.error());
@@ -171,20 +218,54 @@ Result<void> Renderer::CreatePipelines() {
 }
 
 void Renderer::ReleaseTargets() {
-    device_.Destroy(sceneSet_);
-    device_.Destroy(sceneColor_);
+    for (const rhi::TextureSetHandle set :
+         {plainPostSet_, postSet_, lightSet_, lightBlurSet_, composeSet_}) {
+        device_.Destroy(set);
+    }
+    for (const Target& target : {sceneColor_, lightRaw_, lightSmooth_, composed_}) {
+        device_.Destroy(target.texture);
+    }
     device_.Destroy(sceneDepth_);
+    for (BloomLevel& level : bloom_) {
+        device_.Destroy(level.source);
+        device_.Destroy(level.merge);
+        device_.Destroy(level.down.texture);
+        device_.Destroy(level.up.texture);
+        level = {};
+    }
+}
+
+Result<Renderer::Target> Renderer::CreateTarget(std::string_view label, SurfaceExtent extent) {
+    const auto texture = device_.CreateTexture(
+        {.label = label, .format = rhi::TextureFormat::Rgba16Float, .extent = extent});
+    if (!texture) {
+        return std::unexpected(texture.error());
+    }
+    return Target{*texture, extent};
+}
+
+Result<rhi::TextureSetHandle>
+Renderer::CreateSet(std::initializer_list<rhi::TextureBinding> bindings) {
+    return device_.CreateTextureSet(std::span(bindings.begin(), bindings.size()));
+}
+
+Result<void> Renderer::RebuildLightSet() {
+    device_.Destroy(lightSet_);
+    lightSet_ = {};
+    if (!sceneDepth_ || !shadowAtlas_) {
+        return {};
+    }
+    const auto set = CreateSet(
+        {{shadowAtlas_, rhi::TextureSlot::ShadowMap}, {sceneDepth_, rhi::TextureSlot::Depth}});
+    if (!set) {
+        return std::unexpected(set.error());
+    }
+    lightSet_ = *set;
+    return {};
 }
 
 Result<void> Renderer::RebuildTargets() {
     ReleaseTargets();
-    const auto color = device_.CreateTexture({.label = "scene-color",
-                                              .format = rhi::TextureFormat::Rgba16Float,
-                                              .extent = sceneExtent_});
-    if (!color) {
-        return std::unexpected(color.error());
-    }
-    sceneColor_ = *color;
     const auto depth = device_.CreateTexture({.label = "scene-depth",
                                               .format = rhi::TextureFormat::Depth32Float,
                                               .extent = sceneExtent_});
@@ -192,13 +273,62 @@ Result<void> Renderer::RebuildTargets() {
         return std::unexpected(depth.error());
     }
     sceneDepth_ = *depth;
-    const std::array binding{rhi::TextureBinding{sceneColor_, rhi::TextureSlot::Color}};
-    const auto set = device_.CreateTextureSet(binding);
-    if (!set) {
-        return std::unexpected(set.error());
+
+    struct TargetRequest {
+        Target* target;
+        std::string_view label;
+        SurfaceExtent extent;
+    };
+    const SurfaceExtent half = Shrink(sceneExtent_, 2);
+    std::vector<TargetRequest> targets{{&sceneColor_, "scene-color", sceneExtent_},
+                                       {&lightRaw_, "light-raw", half},
+                                       {&lightSmooth_, "light-smooth", half},
+                                       {&composed_, "composed", sceneExtent_}};
+    std::uint32_t divisor = 4;
+    for (BloomLevel& level : bloom_) {
+        targets.push_back({&level.down, "bloom-down", Shrink(sceneExtent_, divisor)});
+        targets.push_back({&level.up, "bloom-up", Shrink(sceneExtent_, divisor)});
+        divisor *= 2;
     }
-    sceneSet_ = *set;
-    return {};
+    for (const TargetRequest& request : targets) {
+        const auto target = CreateTarget(request.label, request.extent);
+        if (!target) {
+            return std::unexpected(target.error());
+        }
+        *request.target = *target;
+    }
+
+    constexpr auto kColor = rhi::TextureSlot::Color;
+    constexpr auto kDepth = rhi::TextureSlot::Depth;
+    const rhi::TextureHandle glow = bloom_[0].up.texture;
+    struct SetRequest {
+        rhi::TextureSetHandle* set;
+        std::vector<rhi::TextureBinding> bindings;
+    };
+    std::vector<SetRequest> sets{
+        {&plainPostSet_, {{sceneColor_.texture, kColor}, {glow, kColor}}},
+        {&postSet_, {{composed_.texture, kColor}, {glow, kColor}}},
+        {&lightBlurSet_, {{lightRaw_.texture, kColor}, {sceneDepth_, kDepth}}},
+        {&composeSet_,
+         {{sceneColor_.texture, kColor}, {lightSmooth_.texture, kColor}, {sceneDepth_, kDepth}}}};
+    for (std::size_t i = 0; i < kBloomLevels; ++i) {
+        const Target& above = i == 0 ? composed_ : bloom_[i - 1].down;
+        sets.push_back({&bloom_[i].source, {{above.texture, kColor}}});
+        if (i + 1 < kBloomLevels) {
+            const BloomLevel& below = bloom_[i + 1];
+            const Target& spread = i + 2 < kBloomLevels ? below.up : below.down;
+            sets.push_back(
+                {&bloom_[i].merge, {{spread.texture, kColor}, {bloom_[i].down.texture, kColor}}});
+        }
+    }
+    for (const SetRequest& request : sets) {
+        const auto set = device_.CreateTextureSet(request.bindings);
+        if (!set) {
+            return std::unexpected(set.error());
+        }
+        *request.set = *set;
+    }
+    return RebuildLightSet();
 }
 
 Result<void> Renderer::Configure(SurfaceExtent surface, const QualitySettings& quality,
@@ -229,6 +359,8 @@ Result<void> Renderer::Configure(SurfaceExtent surface, const QualitySettings& q
         std::min(quality.shadowMapSize,
                  device_.Info().maxTextureDimension2D / static_cast<std::uint32_t>(kCascades));
     if (atlas != atlasSize_) {
+        device_.Destroy(lightSet_); // It refers to the atlas.
+        lightSet_ = {};
         device_.Destroy(shadowSet_);
         device_.Destroy(shadowAtlas_);
         const auto texture = device_.CreateTexture(
@@ -246,6 +378,9 @@ Result<void> Renderer::Configure(SurfaceExtent surface, const QualitySettings& q
         }
         shadowSet_ = *set;
         atlasSize_ = atlas;
+        if (auto rebuilt = RebuildLightSet(); !rebuilt) {
+            return rebuilt;
+        }
     }
     cascadeEnds_ = {quality.shadowDistance * 0.11F, quality.shadowDistance * 0.36F,
                     quality.shadowDistance};
@@ -407,7 +542,11 @@ Result<void> Renderer::DrawShadows(const RenderScene& scene,
                                                  : draw.material == Material::Foliage
                                                      ? shadowFoliage_
                                                      : shadowObject_;
-            if (auto drawn = DrawStatic(draw, pipeline, cascades[i].uniforms, true); !drawn) {
+            StaticDraw caster = draw;
+            if (i + 1 == kCascades && draw.distantShadowMesh) {
+                caster.mesh = draw.distantShadowMesh;
+            }
+            if (auto drawn = DrawStatic(caster, pipeline, cascades[i].uniforms, true); !drawn) {
                 return drawn;
             }
         }
@@ -423,7 +562,7 @@ Result<void> Renderer::DrawScene(const RenderScene& scene, const Mat4& viewProje
                                  rhi::TransientSlice uniforms) {
     if (auto begun = device_.BeginPass({.label = "scene",
                                         .color = rhi::ColorTarget::Hdr,
-                                        .colorTexture = sceneColor_,
+                                        .colorTexture = sceneColor_.texture,
                                         .depth = sceneDepth_});
         !begun) {
         return begun;
@@ -464,6 +603,59 @@ Result<void> Renderer::DrawScene(const RenderScene& scene, const Mat4& viewProje
     return {};
 }
 
+Result<void> Renderer::DrawScreen(std::string_view label, const Target& target,
+                                  rhi::PipelineHandle pipeline, rhi::TransientSlice uniforms,
+                                  rhi::TextureSetHandle textures) {
+    if (auto begun = device_.BeginPass(
+            {.label = label, .color = rhi::ColorTarget::Hdr, .colorTexture = target.texture});
+        !begun) {
+        return begun;
+    }
+    ++stats_.drawCalls;
+    if (auto drawn = device_.Draw(
+            {.pipeline = pipeline, .uniforms = uniforms, .textures = textures, .count = 3});
+        !drawn) {
+        return drawn;
+    }
+    device_.EndPass();
+    return {};
+}
+
+Result<void> Renderer::DrawLightEffects(rhi::TransientSlice uniforms) {
+    if (auto drawn = DrawScreen("light", lightRaw_, light_, uniforms, lightSet_); !drawn) {
+        return drawn;
+    }
+    if (auto drawn = DrawScreen("light-blur", lightSmooth_, lightBlur_, uniforms, lightBlurSet_);
+        !drawn) {
+        return drawn;
+    }
+    if (auto drawn = DrawScreen("compose", composed_, compose_, uniforms, composeSet_); !drawn) {
+        return drawn;
+    }
+    const auto bloom = [&](const Target& target, SurfaceExtent from, rhi::PipelineHandle pipeline,
+                           rhi::TextureSetHandle textures) -> Result<void> {
+        const auto texel = device_.PushUniforms(Bytes(TexelOf(from)));
+        if (!texel) {
+            return std::unexpected(texel.error());
+        }
+        return DrawScreen("bloom", target, pipeline, *texel, textures);
+    };
+    SurfaceExtent from = composed_.extent;
+    for (const BloomLevel& level : bloom_) {
+        if (auto drawn = bloom(level.down, from, bloomDown_, level.source); !drawn) {
+            return drawn;
+        }
+        from = level.down.extent;
+    }
+    for (std::size_t i = kBloomLevels - 1; i-- > 0;) {
+        if (auto drawn = bloom(bloom_[i].up, bloom_[i + 1].down.extent, bloomUp_, bloom_[i].merge);
+            !drawn) {
+            return drawn;
+        }
+    }
+    return {};
+}
+
 Result<RenderStats> Renderer::Render(const RenderScene& scene) {
     stats_ = {};
     if (auto begun = device_.BeginFrame(); !begun) {
@@ -481,19 +673,20 @@ Result<RenderStats> Renderer::Render(const RenderScene& scene) {
     const Mat4 viewProjection = scene.camera.Projection(aspect) * scene.camera.View();
     const std::array<Mat4, kCascades> matrices = CascadeMatrices(scene);
 
-    FrameUniforms uniforms{.viewProjection = viewProjection,
-                           .inverseViewProjection = glm::inverse(viewProjection),
-                           .shadowMatrices = matrices,
-                           .cameraTime = Vec4(scene.camera.position, env.timeSeconds),
-                           .sunDirection = Vec4(env.toSun, env.cloudCover),
-                           .sunColor = Vec4(env.sunColor, env.stars),
-                           .skyZenith = Vec4(env.skyZenith, env.wetness),
-                           .skyHorizon = Vec4(env.skyHorizon, env.fogDensity),
-                           .ambientGround = Vec4(env.ambientGround, env.fogFalloff),
-                           .cascadeEnds = {cascadeEnds_[0], cascadeEnds_[1], cascadeEnds_[2],
-                                           1.0F / static_cast<float>(std::max(atlasSize_, 1U))},
-                           .wind = {env.wind.x, env.wind.y, 0.0F, quality_.grassDistance},
-                           .discColor = Vec4(env.discColor, scene.farTerrainRadius)};
+    FrameUniforms uniforms{
+        .viewProjection = viewProjection,
+        .inverseViewProjection = glm::inverse(viewProjection),
+        .shadowMatrices = matrices,
+        .cameraTime = Vec4(scene.camera.position, env.timeSeconds),
+        .sunDirection = Vec4(env.toSun, env.cloudCover),
+        .sunColor = Vec4(env.sunColor, env.stars),
+        .skyZenith = Vec4(env.skyZenith, env.wetness),
+        .skyHorizon = Vec4(env.skyHorizon, env.fogDensity),
+        .ambientGround = Vec4(env.ambientGround, env.fogFalloff),
+        .cascadeEnds = {cascadeEnds_[0], cascadeEnds_[1], cascadeEnds_[2],
+                        1.0F / static_cast<float>(std::max(atlasSize_, 1U))},
+        .wind = {env.wind.x, env.wind.y, quality_.detailDistance, quality_.grassDistance},
+        .discColor = Vec4(env.discColor, scene.farTerrainRadius)};
     std::vector<PointLight> lights = scene.lights;
     std::ranges::sort(lights, {}, [&](const PointLight& light) {
         return glm::distance(light.position, scene.camera.position) - light.reach;
@@ -517,7 +710,8 @@ Result<RenderStats> Renderer::Render(const RenderScene& scene) {
     }
     const PostUniforms postUniforms{{1.0F / static_cast<float>(sceneExtent_.width),
                                      1.0F / static_cast<float>(sceneExtent_.height), env.exposure,
-                                     env.saturation}};
+                                     env.saturation},
+                                    {quality_.lightEffects ? kBloomShare : 0.0F, 0.0F, 0.0F, 0.0F}};
     const auto post = device_.PushUniforms(Bytes(postUniforms));
     if (!post) {
         return std::unexpected(post.error());
@@ -542,12 +736,19 @@ Result<RenderStats> Renderer::Render(const RenderScene& scene) {
     if (auto drawn = DrawScene(scene, viewProjection, *main); !drawn) {
         return std::unexpected(drawn.error());
     }
+    if (quality_.lightEffects) {
+        if (auto drawn = DrawLightEffects(*main); !drawn) {
+            return std::unexpected(drawn.error());
+        }
+    }
     if (auto begun = device_.BeginPass({.label = "post", .color = rhi::ColorTarget::Surface});
         !begun) {
         return std::unexpected(begun.error());
     }
-    if (auto drawn =
-            device_.Draw({.pipeline = post_, .uniforms = *post, .textures = sceneSet_, .count = 3});
+    if (auto drawn = device_.Draw({.pipeline = post_,
+                                   .uniforms = *post,
+                                   .textures = quality_.lightEffects ? postSet_ : plainPostSet_,
+                                   .count = 3});
         !drawn) {
         return std::unexpected(drawn.error());
     }

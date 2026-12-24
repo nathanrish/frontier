@@ -17,6 +17,7 @@ Screenshots: [riding out](evidence/slice/chrome-riding.jpg), [sunset](evidence/s
 ## Not done
 
 - No person has playtested it yet. Pacing, camera feel and sound have been judged only by tests and screenshots.
+- The look is still stylised. The plan for photorealism is in [VISUALS.md](VISUALS.md).
 - Speed is measured on one laptop with an integrated Intel GPU, where it holds 60 frames a second at 1280 x 720.
 - There is no combat, no building interiors, and no controller or touch input. See [ADR-022](adr/022-game-content.md).
 - The native build does not draw. See [ADR-017](adr/017-native-build-does-not-render.md).

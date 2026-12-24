@@ -6,6 +6,10 @@ set(FRONTIER_SHADERS
     "kShadow=common,mesh"
     "kSky=common,sky"
     "kWater=common,lighting,water"
+    "kLight=common,lighting,screen,light_probe"
+    "kLightBlur=common,screen,light_blur"
+    "kCompose=common,screen,compose"
+    "kBloom=bloom"
     "kPost=post")
 set(generated "#pragma once\n\n#include <string_view>\n\nnamespace frontier::shaders {\n")
 foreach(entry IN LISTS FRONTIER_SHADERS)

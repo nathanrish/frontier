@@ -7,8 +7,11 @@
 
 namespace frontier {
 
-/// Snorm8x4 from a direction; w is zero.
-[[nodiscard]] std::uint32_t PackNormal(const Vec3& normal);
+/// What an object is made of. Picks the pattern in shaders/mesh_shading.wgsl.
+enum class SurfaceKind : std::uint8_t { Plain, Wood, Shingle, Stone, Leaf, Cloth, Hide, Glass, Bark };
+
+/// Snorm8x4 from a direction; w holds the kind of surface.
+[[nodiscard]] std::uint32_t PackNormal(const Vec3& normal, SurfaceKind kind = SurfaceKind::Plain);
 /// Unorm8x4 from components in [0, 1].
 [[nodiscard]] std::uint32_t PackColor(const Vec3& color, float alpha);
 
@@ -39,11 +42,19 @@ struct MeshData {
     [[nodiscard]] Bounds ComputeBounds() const;
 };
 
+/// Changes the kind of surface of a whole mesh.
+void SetSurface(MeshData& mesh, SurfaceKind kind);
+
+/// Rounds off edges between faces that meet at less than about 65 degrees.
+void SmoothNormals(MeshData& mesh);
+
 /// Builds flat-shaded meshes from simple shapes. Shapes are placed with the current transform.
 class MeshBuilder {
 public:
     void SetTransform(const Mat4& transform) { transform_ = transform; }
     void ResetTransform() { transform_ = Mat4(1.0F); }
+    /// Applies to shapes added from now on.
+    void SetSurface(SurfaceKind kind) { surface_ = kind; }
     /// Sway is the wind weight at the top of the shape; the bottom gets swayBase.
     void SetColor(const Vec3& color, float sway = 0.0F, float swayBase = -1.0F);
 
@@ -66,6 +77,7 @@ private:
     MeshData mesh_;
     Mat4 transform_{1.0F};
     Vec3 color_{0.5F};
+    SurfaceKind surface_{SurfaceKind::Plain};
     float sway_{0.0F};
     float swayBase_{0.0F};
     float swayLow_{0.0F};

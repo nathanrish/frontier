@@ -54,7 +54,7 @@ Result<TextureSetHandle> NullDevice::CreateTextureSet(std::span<const TextureBin
         if (texture == nullptr) {
             return Fail(ErrorCode::StaleHandle, "texture set uses a stale texture");
         }
-        if ((binding.slot == TextureSlot::ShadowMap) !=
+        if ((binding.slot != TextureSlot::Color) !=
             (texture->format == TextureFormat::Depth32Float)) {
             return Fail(ErrorCode::InvalidArgument, "texture format does not fit its slot");
         }

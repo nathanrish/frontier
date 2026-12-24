@@ -18,6 +18,8 @@ struct QualitySettings {
     float vegetationDensity{0.6F}; ///< Fraction of generated instances drawn.
     float grassDistance{60.0F};
     float maxRenderScale{1.0F}; ///< Relative to the surface, before dynamic scaling.
+    float detailDistance{0.0F}; ///< Reach of fine surface patterns; 0 turns them off.
+    bool lightEffects{false};   ///< Contact shading, light shafts and bloom.
 };
 
 [[nodiscard]] QualitySettings SettingsFor(QualityTier tier) noexcept;

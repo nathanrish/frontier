@@ -2,6 +2,8 @@
 
 #include <array>
 #include <cmath>
+#include <cstddef>
+#include <map>
 #include <numbers>
 #include <utility>
 
@@ -22,12 +24,51 @@ std::uint32_t SignedByte(float value) {
 
 } // namespace
 
-std::uint32_t PackNormal(const Vec3& normal) {
-    return SignedByte(normal.x) | (SignedByte(normal.y) << 8U) | (SignedByte(normal.z) << 16U);
+std::uint32_t PackNormal(const Vec3& normal, SurfaceKind kind) {
+    return SignedByte(normal.x) | (SignedByte(normal.y) << 8U) | (SignedByte(normal.z) << 16U) |
+           ((static_cast<std::uint32_t>(kind) * 8U) << 24U);
 }
 
 std::uint32_t PackColor(const Vec3& color, float alpha) {
     return Byte(color.r) | (Byte(color.g) << 8U) | (Byte(color.b) << 16U) | (Byte(alpha) << 24U);
+}
+
+void SetSurface(MeshData& mesh, SurfaceKind kind) {
+    for (Vertex& vertex : mesh.vertices) {
+        vertex.normal =
+            (vertex.normal & 0x00FFFFFFU) | ((static_cast<std::uint32_t>(kind) * 8U) << 24U);
+    }
+}
+
+void SmoothNormals(MeshData& mesh) {
+    const auto unpack = [](std::uint32_t packed) {
+        const auto channel = [packed](unsigned shift) {
+            return static_cast<float>(static_cast<std::int8_t>((packed >> shift) & 0xFFU)) / 127.0F;
+        };
+        return Vec3{channel(0), channel(8), channel(16)};
+    };
+    // Vertices at the same place, to a tenth of a millimetre, share their neighbours' faces.
+    std::map<std::array<long, 3>, std::vector<std::size_t>> places;
+    for (std::size_t i = 0; i < mesh.vertices.size(); ++i) {
+        const Vec3 at = mesh.vertices[i].position * 1e4F;
+        places[{std::lround(at.x), std::lround(at.y), std::lround(at.z)}].push_back(i);
+    }
+    std::vector<Vec3> smooth(mesh.vertices.size());
+    for (const auto& [place, group] : places) {
+        for (const std::size_t i : group) {
+            const Vec3 own = unpack(mesh.vertices[i].normal);
+            Vec3 sum{0.0F};
+            for (const std::size_t j : group) {
+                const Vec3 other = unpack(mesh.vertices[j].normal);
+                sum += glm::dot(own, other) > 0.42F ? other : Vec3{0.0F};
+            }
+            smooth[i] = glm::normalize(sum);
+        }
+    }
+    for (std::size_t i = 0; i < smooth.size(); ++i) {
+        std::uint32_t& normal = mesh.vertices[i].normal;
+        normal = PackNormal(smooth[i]) | (normal & 0xFF000000U);
+    }
 }
 
 Bounds MeshData::ComputeBounds() const {
@@ -51,7 +92,7 @@ std::uint32_t MeshBuilder::Add(const Vec3& world, const Vec3& normal, float loca
     const float t =
         std::clamp((localHeight - swayLow_) / std::max(swayHigh_ - swayLow_, 1e-4F), 0.0F, 1.0F);
     mesh_.vertices.push_back(
-        {world, PackNormal(normal), PackColor(color_, std::lerp(swayBase_, sway_, t))});
+        {world, PackNormal(normal, surface_), PackColor(color_, std::lerp(swayBase_, sway_, t))});
     return static_cast<std::uint32_t>(mesh_.vertices.size() - 1);
 }
 

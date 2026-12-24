@@ -120,7 +120,7 @@ PropCollider ColliderFor(PropKind kind) {
 }
 
 std::vector<Instance> ScatterGrass(const TerrainField& field, CellCoord cell) {
-    constexpr int kPerSide = 32;
+    constexpr int kPerSide = 40;
     constexpr float kSpacing = kGrassCellSize / static_cast<float>(kPerSide);
     Random random = CellRandom(cell, 2);
     const Vec2 origin{static_cast<float>(cell.x) * kGrassCellSize,
@@ -138,7 +138,7 @@ std::vector<Instance> ScatterGrass(const TerrainField& field, CellCoord cell) {
             const float pz = origin.y + ((static_cast<float>(z) + random.Unit()) * kSpacing);
             const float chance = random.Unit();
             const float cover =
-                Smoothstep(-0.55F, 0.25F, FractalNoise(px / 34.0F, pz / 34.0F, 2, 91));
+                Smoothstep(-0.85F, 0.0F, FractalNoise(px / 34.0F, pz / 34.0F, 2, 91));
             const float townDistance = std::sqrt((px * px) + (pz * pz));
             const float open = cover * (1.0F - field.Aridity(px, pz)) *
                                Smoothstep(60.0F, 120.0F, townDistance) *

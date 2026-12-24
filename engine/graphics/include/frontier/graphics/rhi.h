@@ -39,8 +39,9 @@ struct TextureDesc {
 };
 
 /// How a shader reads a texture. Slot i uses group 1, binding 2i for the texture and 2i+1 for its
-/// sampler: linear clamping for Color, less-equal comparison for ShadowMap.
-enum class TextureSlot : std::uint8_t { Color, ShadowMap };
+/// sampler: linear clamping for Color, less-equal comparison for ShadowMap. Depth is read with
+/// textureLoad, so its sampler must not be used.
+enum class TextureSlot : std::uint8_t { Color, ShadowMap, Depth };
 
 struct TextureBinding {
     TextureHandle texture;

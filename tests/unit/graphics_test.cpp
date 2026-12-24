@@ -136,6 +136,51 @@ TEST(Renderer, DrawsCullsAndReleasesEverything) {
     EXPECT_EQ(device.FramesPresented(), 2U);
 }
 
+TEST(Mesh, SmoothingRoundsLimbsAndKeepsBoxEdgesAndSurface) {
+    MeshBuilder builder;
+    builder.SetSurface(SurfaceKind::Wood);
+    builder.Box({0.0F, 0.0F, 0.0F}, {1.0F, 1.0F, 1.0F});
+    MeshData box = builder.Take();
+    const std::vector<Vertex> before = box.vertices;
+    SmoothNormals(box);
+    for (std::size_t i = 0; i < before.size(); ++i) {
+        EXPECT_EQ(box.vertices[i].normal, before[i].normal);
+    }
+    EXPECT_EQ(box.vertices.front().normal >> 24U, 8U);
+
+    // Every corner of a finely divided ball now has one normal, whichever face it belongs to.
+    builder.Blob({0.0F, 0.0F, 0.0F}, Vec3{1.0F}, 0.0F, 1, 2);
+    MeshData ball = builder.Take();
+    SmoothNormals(ball);
+    const Vertex& first = ball.vertices.front();
+    for (const Vertex& vertex : ball.vertices) {
+        if (glm::distance(vertex.position, first.position) < 1e-5F) {
+            EXPECT_EQ(vertex.normal, first.normal);
+        }
+    }
+}
+
+TEST(Renderer, LightEffectsFollowTheQualityTier) {
+    rhi::NullDevice device;
+    {
+        Renderer renderer(device);
+        ASSERT_TRUE(renderer.Initialize().has_value());
+        const auto passes = [&](QualityTier tier, SurfaceExtent size) {
+            EXPECT_TRUE(renderer.Configure(size, SettingsFor(tier), 1.0F).has_value());
+            const auto stats = renderer.Render(RenderScene{});
+            EXPECT_TRUE(stats.has_value());
+            return stats ? stats->drawCalls : 0U;
+        };
+        EXPECT_EQ(passes(QualityTier::Low, {640, 480}), 3U); // Sky, water and post.
+        const std::size_t live = device.LiveResources();
+        // Three light passes, five steps down and four up.
+        EXPECT_EQ(passes(QualityTier::High, {640, 480}), 3U + 12U);
+        EXPECT_EQ(passes(QualityTier::Ultra, {3, 1}), 3U + 12U);
+        EXPECT_EQ(device.LiveResources(), live);
+    }
+    EXPECT_EQ(device.LiveResources(), 0U);
+}
+
 TEST(NullDevice, RejectsStaleHandles) {
     rhi::NullDevice device;
     const auto texture = device.CreateTexture(

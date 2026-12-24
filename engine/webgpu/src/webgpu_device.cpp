@@ -532,8 +532,8 @@ wgpu::BindGroupLayout WebGpuDevice::TextureLayout(std::span<const TextureSlot> s
         wgpu::BindGroupLayoutEntry texture;
         texture.binding = static_cast<std::uint32_t>(entries.size());
         texture.visibility = wgpu::ShaderStage::Fragment;
-        texture.texture.sampleType =
-            shadow ? wgpu::TextureSampleType::Depth : wgpu::TextureSampleType::Float;
+        texture.texture.sampleType = slot == TextureSlot::Color ? wgpu::TextureSampleType::Float
+                                                                : wgpu::TextureSampleType::Depth;
         texture.texture.viewDimension = wgpu::TextureViewDimension::e2D;
         entries.push_back(texture);
         wgpu::BindGroupLayoutEntry sampler;
@@ -648,8 +648,7 @@ Result<void> WebGpuDevice::BeginPass(const PassDesc& pass) {
         }
         depthAttachment.view = depth->view;
         depthAttachment.depthLoadOp = wgpu::LoadOp::Clear;
-        depthAttachment.depthStoreOp =
-            pass.color == ColorTarget::None ? wgpu::StoreOp::Store : wgpu::StoreOp::Discard;
+        depthAttachment.depthStoreOp = wgpu::StoreOp::Store;
         depthAttachment.depthClearValue = 1.0F;
     }
 

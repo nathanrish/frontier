@@ -20,6 +20,20 @@ constexpr Vec3 kCanvas{0.560F, 0.500F, 0.390F};
 constexpr Vec3 kIron{0.085F, 0.080F, 0.078F};
 constexpr Vec3 kHay{0.480F, 0.360F, 0.130F};
 
+/// Sets the colour, and the kind of surface that goes with it. Most of the town is wood.
+void Paint(MeshBuilder& mesh, const Vec3& color) {
+    mesh.SetColor(color);
+    // Shades of one material keep its hue, so compare colours at equal brightness.
+    const auto like = [&](const Vec3& material) {
+        return glm::distance(glm::normalize(color), glm::normalize(material)) < 0.004F;
+    };
+    mesh.SetSurface(like(kShingle)                ? SurfaceKind::Shingle
+                    : like(kStone)                ? SurfaceKind::Stone
+                    : like(kCanvas) || like(kHay) ? SurfaceKind::Cloth
+                    : like(kIron)                 ? SurfaceKind::Plain
+                                                  : SurfaceKind::Wood);
+}
+
 /// Adds matching geometry and colliders in the local space of one structure. Local -Z faces the
 /// street.
 class Builder {
@@ -41,7 +55,7 @@ public:
 
     [[nodiscard]] Vec3 World(const Vec3& local) const { return (frame_ * Pose{local}).position; }
     void Block(const Vec3& center, const Vec3& size, const Vec3& color) {
-        mesh_.SetColor(color);
+        Paint(mesh_, color);
         mesh_.Box(center, size);
     }
     void Solid(const Vec3& center, const Vec3& size, const Vec3& color) {
@@ -53,7 +67,7 @@ public:
         colliders_.push_back({BoxShape{size * 0.5F}, pose.position, pose.rotation});
     }
     void Post(const Vec3& base, float height, float radius, const Vec3& color, bool solid = true) {
-        mesh_.SetColor(color);
+        Paint(mesh_, color);
         mesh_.Cylinder(base, height, radius, radius * 0.9F, 6);
         if (solid) {
             const Pose pose = frame_ * Pose{base + Vec3{0.0F, height * 0.5F, 0.0F}};
@@ -81,11 +95,11 @@ public:
         const Vec3 fr = eaves + Vec3{half, 0.0F, -0.35F};
         const Vec3 ft = eaves + Vec3{0.0F, rise, -0.35F};
         const Vec3 back{0.0F, 0.0F, depth + 0.70F};
-        mesh_.SetColor(color);
+        Paint(mesh_, color);
         mesh_.Quad(fl, fl + back, ft + back, ft);
         mesh_.Quad(ft, ft + back, fr + back, fr);
         mesh_.Quad(fl, fr, fr + back, fl + back);
-        mesh_.SetColor(kPlank * 0.9F);
+        Paint(mesh_, kPlank * 0.9F);
         mesh_.Triangle(ft, fr, fl);
         mesh_.Triangle(ft + back, fl + back, fr + back);
         Collide(eaves + Vec3{0.0F, rise * 0.3F, depth * 0.5F}, {width * 0.7F, rise * 0.6F, depth});
@@ -222,7 +236,7 @@ void AddStreet(MeshBuilder& mesh, MeshBuilder& windows, Settlement& town) {
     town.townFire = {-72.0F, ground, 0.0F};
     for (int i = 0; i < 9; ++i) {
         const float a = static_cast<float>(i) / 9.0F * 2.0F * kPi;
-        mesh.SetColor(kStone);
+        Paint(mesh, kStone);
         mesh.Blob({-72.0F + (std::cos(a) * 0.75F), 0.08F, std::sin(a) * 0.75F}, Vec3{0.2F}, 0.15F,
                   static_cast<std::uint64_t>(i), 0);
     }
@@ -252,9 +266,9 @@ void AddChurch(MeshBuilder& mesh, MeshBuilder& windows, Settlement& town) {
             b.Block({x, 10.4F, z}, {0.3F, 2.0F, 0.3F}, white);
         }
     }
-    mesh.SetColor({0.420F, 0.300F, 0.110F});
+    Paint(mesh, {0.420F, 0.300F, 0.110F});
     mesh.Cylinder({0.0F, 10.0F, -0.9F}, 0.75F, 0.52F, 0.25F, 9);
-    mesh.SetColor(kShingle);
+    Paint(mesh, kShingle);
     mesh.Cylinder({0.0F, 11.4F, -0.9F}, 3.6F, 2.3F, 0.0F, 4);
     b.Solid({0.0F, 0.05F, -3.2F}, {3.2F, 0.40F, 1.8F}, kPlank);
     b.Door({0.0F, 0.24F, -2.42F}, 1.5F, 2.6F);
@@ -309,19 +323,19 @@ void AddTowers(MeshBuilder& mesh, MeshBuilder& windows, Settlement& town) {
             }
         }
         b.Solid({0.0F, 6.3F, 0.0F}, {4.6F, 0.25F, 4.6F}, kPlank);
-        mesh.SetColor(kPlank * 0.8F);
+        Paint(mesh, kPlank * 0.8F);
         mesh.Cylinder({0.0F, 6.4F, 0.0F}, 3.2F, 2.05F, 1.95F, 12);
-        mesh.SetColor(kIron);
+        Paint(mesh, kIron);
         mesh.Cylinder({0.0F, 7.1F, 0.0F}, 0.12F, 2.09F, 2.08F, 12);
         mesh.Cylinder({0.0F, 8.7F, 0.0F}, 0.12F, 2.04F, 2.03F, 12);
-        mesh.SetColor(kShingle);
+        Paint(mesh, kShingle);
         mesh.Cylinder({0.0F, 9.6F, 0.0F}, 1.3F, 2.3F, 0.0F, 12);
     }
     {
         Builder b(mesh, windows, town.colliders, Pose{{-66.0F, ground, 33.0F}});
         for (const float x : {-1.0F, 1.0F}) {
             for (const float z : {-1.0F, 1.0F}) {
-                mesh.SetColor(kDarkWood * 1.3F);
+                Paint(mesh, kDarkWood * 1.3F);
                 mesh.Limb({x * 1.3F, 0.0F, z * 1.3F}, {x * 0.25F, 9.6F, z * 0.25F}, 0.11F, 0.07F,
                           5);
             }
@@ -364,12 +378,12 @@ void AddWagon(const TerrainField& field, MeshBuilder& windows, Settlement& town)
         b.Block({0.0F, 1.45F, -1.5F}, {1.6F, 0.12F, 0.5F}, kDarkWood);
         b.Block({0.0F, 0.55F, -2.9F}, {0.14F, 0.14F, 2.4F}, kDarkWood);
         for (const float z : {-1.2F, 0.3F, 1.7F}) {
-            mesh.SetColor(kDarkWood * 1.4F);
+            Paint(mesh, kDarkWood * 1.4F);
             mesh.Limb({-0.85F, 1.5F, z}, {-0.62F, 2.45F, z}, 0.035F, 0.035F, 5);
             mesh.Limb({-0.62F, 2.45F, z}, {0.62F, 2.45F, z}, 0.035F, 0.035F, 5);
             mesh.Limb({0.62F, 2.45F, z}, {0.85F, 1.5F, z}, 0.035F, 0.035F, 5);
         }
-        mesh.SetColor(kCanvas);
+        Paint(mesh, kCanvas);
         mesh.Quad({-0.66F, 2.48F, 0.3F}, {-0.66F, 2.48F, 1.75F}, {0.66F, 2.48F, 1.75F},
                   {0.66F, 2.48F, 0.3F});
         mesh.Quad({-0.88F, 1.5F, 0.3F}, {-0.88F, 1.5F, 1.75F}, {-0.66F, 2.48F, 1.75F},
@@ -377,7 +391,7 @@ void AddWagon(const TerrainField& field, MeshBuilder& windows, Settlement& town)
     }
     const auto wheel = [&mesh](const Vec3& at, const Quat& rotation) {
         mesh.SetTransform(glm::translate(Mat4(1.0F), at) * glm::mat4_cast(rotation));
-        mesh.SetColor(kDarkWood * 1.5F);
+        Paint(mesh, kDarkWood * 1.5F);
         constexpr int kSpokes = 10;
         for (int i = 0; i < kSpokes; ++i) {
             const float a = static_cast<float>(i) / kSpokes * 2.0F * kPi;
@@ -411,6 +425,7 @@ Settlement BuildSettlement(const TerrainField& field) {
     Settlement town;
     MeshBuilder mesh;
     MeshBuilder windows;
+    windows.SetSurface(SurfaceKind::Glass);
     for (const House& house : kHouses) {
         AddHouse(house, mesh, windows, town);
     }

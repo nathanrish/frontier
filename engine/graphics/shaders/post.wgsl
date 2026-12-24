@@ -1,11 +1,14 @@
-// Resolves the HDR scene to the screen: upscale, edge smoothing, bloom-like glow, tone mapping.
+// Resolves the HDR scene to the screen: upscale, edge smoothing, bloom, tone mapping.
 struct Post {
     texel: vec4f,   // xy one scene texel in UV, z exposure, w saturation
+    glow: vec4f,    // x share of bloom
 }
 
 @group(0) @binding(0) var<uniform> post: Post;
 @group(1) @binding(0) var scene: texture_2d<f32>;
 @group(1) @binding(1) var scene_sampler: sampler;
+@group(1) @binding(2) var bloom: texture_2d<f32>;
+@group(1) @binding(3) var bloom_sampler: sampler;
 
 struct PostOutput {
     @builtin(position) clip: vec4f,
@@ -27,7 +30,8 @@ fn tap(uv: vec2f) -> vec3f {
 
 // Tone maps first, so that edges next to very bright pixels are still smoothed.
 fn mapped(uv: vec2f) -> vec3f {
-    let x = tap(uv) * post.texel.z;
+    let spread = textureSampleLevel(bloom, bloom_sampler, uv, 0.0).rgb;
+    let x = mix(tap(uv), spread, post.glow.x) * post.texel.z;
     return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), vec3f(0.0), vec3f(1.0));
 }
 

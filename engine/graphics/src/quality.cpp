@@ -36,10 +36,10 @@ std::optional<QualityTier> ParseQualityTier(std::string_view text) noexcept {
 
 QualitySettings SettingsFor(QualityTier tier) noexcept {
     switch (tier) {
-    case QualityTier::Low: return {1024, 90.0F, 450.0F, 0.35F, 35.0F, 0.8F};
-    case QualityTier::Medium: return {1024, 140.0F, 650.0F, 0.6F, 55.0F, 1.0F};
-    case QualityTier::High: return {2048, 220.0F, 900.0F, 0.85F, 80.0F, 1.0F};
-    case QualityTier::Ultra: return {2048, 320.0F, 1250.0F, 1.0F, 110.0F, 1.0F};
+    case QualityTier::Low: return {1024, 90.0F, 450.0F, 0.35F, 35.0F, 0.8F, 0.0F, false};
+    case QualityTier::Medium: return {1024, 140.0F, 650.0F, 0.6F, 55.0F, 1.0F, 30.0F, true};
+    case QualityTier::High: return {2048, 220.0F, 900.0F, 0.85F, 80.0F, 1.0F, 60.0F, true};
+    case QualityTier::Ultra: return {2048, 320.0F, 1250.0F, 1.0F, 110.0F, 1.0F, 90.0F, true};
     }
     return {};
 }

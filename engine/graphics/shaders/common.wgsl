@@ -10,7 +10,7 @@ struct Frame {
     sky_horizon: vec4f,      // rgb, w fog density
     ambient_ground: vec4f,   // rgb, w fog height falloff
     cascade_ends: vec4f,     // xyz far distance of each cascade, w shadow texel size in UV
-    wind: vec4f,             // xz direction times strength, z gust phase, w grass fade distance
+    wind: vec4f,             // xz direction times strength, z reach of fine surface detail, w grass fade distance
     disc_color: vec4f,       // rgb sun or moon disc, w terrain hole radius for the far mesh
     lights: array<vec4f, 16>, // pairs: xyz position and w reach, then rgb colour
 }

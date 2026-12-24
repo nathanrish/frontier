@@ -37,30 +37,86 @@ fn sun_visibility(position: vec3f, normal: vec3f) -> f32 {
     return mix(lit, 1.0, fade);
 }
 
-fn shade(albedo: vec3f, normal: vec3f, position: vec3f, translucency: f32) -> vec3f {
+// What a point on a surface is made of. Reflectance is the mirror strength seen head-on.
+struct Surface {
+    albedo: vec3f,
+    normal: vec3f,
+    roughness: f32,
+    reflectance: f32,
+    translucency: f32,
+}
+
+// Fraction of fine detail to show: all of it up close, none beyond the quality setting's reach.
+fn detail_at(position: vec3f) -> f32 {
+    let reach = frame.wind.z;
+    if (reach <= 0.0) {
+        return 0.0;
+    }
+    return 1.0 - smoothstep(reach * 0.35, reach, length(position - frame.camera_time.xyz));
+}
+
+// Tilts a normal by a height in metres that varies across the surface. Uses screen derivatives, so
+// every pixel must reach this call.
+fn relief(normal: vec3f, position: vec3f, height: f32) -> vec3f {
+    let px = dpdx(position);
+    let py = dpdy(position);
+    let r1 = cross(py, normal);
+    let r2 = cross(normal, px);
+    let det = dot(px, r1);
+    let gradient = sign(det) * (dpdx(height) * r1 + dpdy(height) * r2);
+    let tilted = abs(det) * normal - gradient;
+    let size = length(tilted);
+    return select(normal, tilted / max(size, 1e-12), size > 1e-12);
+}
+
+fn sky_mirror(direction: vec3f) -> vec3f {
+    let sky = mix(frame.sky_horizon.rgb, frame.sky_zenith.rgb, clamp(direction.y, 0.0, 1.0));
+    return mix(frame.ambient_ground.rgb, sky, smoothstep(-0.25, 0.15, direction.y));
+}
+
+fn shade(s: Surface, position: vec3f) -> vec3f {
     let sun = frame.sun_direction.xyz;
-    let facing = dot(normal, sun);
-    let direct = max(facing, 0.0) + translucency * (0.5 + 0.5 * max(-facing, 0.0));
-    let visibility = sun_visibility(position, normal) * (1.0 - 0.75 * frame.sun_direction.w);
+    let view = normalize(frame.camera_time.xyz - position);
+    let wet = frame.sky_zenith.w;
+    let soaked = wet * max(s.normal.y, 0.0);
+    let roughness = mix(s.roughness, 0.28, soaked * 0.8);
+    let base = s.albedo * (1.0 - 0.4 * wet);
+
+    let facing = dot(s.normal, sun);
+    let visibility = sun_visibility(position, s.normal) * (1.0 - 0.75 * frame.sun_direction.w);
+    let direct = max(facing, 0.0) + s.translucency * (0.5 + 0.5 * max(-facing, 0.0));
+
+    // Skylight from above, ground light from below, and sunlight bounced off nearby ground, which
+    // keeps shaded walls from going black.
     let sky_light = mix(frame.ambient_ground.rgb,
                         mix(frame.sky_horizon.rgb, frame.sky_zenith.rgb, 0.4),
-                        0.5 + 0.5 * normal.y);
-    let wet = frame.sky_zenith.w;
-    let base = albedo * (1.0 - 0.35 * wet);
-    var color = base * (frame.sun_color.rgb * direct * visibility + sky_light * 0.62);
+                        0.5 + 0.5 * s.normal.y);
+    let bounce = frame.sun_color.rgb * vec3f(1.0, 0.86, 0.66)
+        * (0.075 * max(sun.y, 0.0) * (1.0 - 0.6 * frame.sun_direction.w) * (1.0 - 0.7 * s.normal.y));
+    var color = base * (frame.sun_color.rgb * direct * visibility + sky_light * 0.82 + bounce);
+
+    // Highlights: a GGX lobe for the sun, and a cheap mirror of the sky.
+    let half_vector = normalize(view + sun);
+    let nh = max(dot(s.normal, half_vector), 0.0);
+    let nv = max(dot(s.normal, view), 0.001);
+    let a = roughness * roughness;
+    let d = nh * nh * (a * a - 1.0) + 1.0;
+    let lobe = a * a / (3.1416 * d * d) / (4.0 * mix(nv, 1.0, 0.5 + 0.5 * a));
+    let edge = s.reflectance + (1.0 - s.reflectance) * pow(1.0 - max(dot(view, half_vector), 0.0), 5.0);
+    color += frame.sun_color.rgb * min(lobe * edge, 8.0) * max(facing, 0.0) * visibility;
+    let gloss = (1.0 - roughness) * (1.0 - roughness);
+    let rim = s.reflectance + (1.0 - s.reflectance) * pow(1.0 - nv, 5.0);
+    color += sky_mirror(reflect(-view, s.normal)) * rim * gloss * (0.35 + 0.65 * visibility);
+
     for (var i = 0; i < 16; i += 2) {
         let light = frame.lights[i];
         let offset = light.xyz - position;
         let distance = length(offset);
         if (distance < light.w) {
             let falloff = 1.0 - distance / light.w;
-            let lambert = 0.25 + 0.75 * max(dot(normal, offset / max(distance, 0.05)), 0.0);
+            let lambert = 0.25 + 0.75 * max(dot(s.normal, offset / max(distance, 0.05)), 0.0);
             color += base * frame.lights[i + 1].rgb * (falloff * falloff * lambert);
         }
     }
-    // Wet ground picks up a soft reflection of the sky.
-    let view = normalize(frame.camera_time.xyz - position);
-    let fresnel = pow(1.0 - max(dot(view, normal), 0.0), 5.0);
-    color += frame.sky_horizon.rgb * fresnel * wet * 0.35 * max(normal.y, 0.0);
     return color;
 }

@@ -8,7 +8,9 @@
 
 #include <array>
 #include <cstdint>
+#include <initializer_list>
 #include <span>
+#include <string_view>
 #include <vector>
 
 namespace frontier {
@@ -58,7 +60,8 @@ struct StaticDraw {
     Bounds bounds;
     Material material{Material::Object};
     bool castsShadow{true};
-    std::uint8_t lod{0}; ///< For terrain: picks the shared index buffer.
+    std::uint8_t lod{0};          ///< For terrain: picks the shared index buffer.
+    MeshHandle distantShadowMesh; ///< Optional simpler mesh for the widest shadow cascade.
 };
 
 /// Instances that change every frame, uploaded when drawn.
@@ -91,9 +94,9 @@ struct RenderStats {
     std::uint32_t culled{0};
 };
 
-/// Forward HDR renderer: cascaded shadow maps, scene pass, then post-processing at full surface
-/// size. Borrows the device, which must outlive it. Main thread only. Every GPU resource made
-/// through it dies with it.
+/// Forward HDR renderer: cascaded shadow maps, scene pass, light effects, then post-processing at
+/// full surface size. Borrows the device, which must outlive it. Main thread only. Every GPU
+/// resource made through it dies with it.
 class Renderer {
 public:
     explicit Renderer(rhi::IDevice& device) : device_(device) {}
@@ -121,6 +124,7 @@ public:
 
 private:
     static constexpr std::size_t kCascades = 3;
+    static constexpr std::size_t kBloomLevels = 5; ///< From a quarter of the scene size down.
 
     struct Mesh {
         rhi::BufferHandle vertices;
@@ -135,6 +139,17 @@ private:
         Mat4 matrix{1.0F};
         rhi::TransientSlice uniforms;
     };
+    /// A colour texture with its size.
+    struct Target {
+        rhi::TextureHandle texture;
+        SurfaceExtent extent;
+    };
+    struct BloomLevel {
+        Target down;                  ///< The scene, shrunk to this size.
+        Target up;                    ///< With all smaller levels added back. Unused on the last.
+        rhi::TextureSetHandle source; ///< What `down` is made from.
+        rhi::TextureSetHandle merge;  ///< What `up` is made from.
+    };
     struct PreparedBatch {
         MeshHandle mesh;
         rhi::TransientSlice instances;
@@ -145,6 +160,16 @@ private:
     [[nodiscard]] Result<void> CreatePipelines();
     [[nodiscard]] Result<void> RebuildTargets();
     void ReleaseTargets();
+    [[nodiscard]] Result<Target> CreateTarget(std::string_view label, SurfaceExtent extent);
+    [[nodiscard]] Result<rhi::TextureSetHandle>
+    CreateSet(std::initializer_list<rhi::TextureBinding> bindings);
+    /// The light pass reads the shadow atlas and the scene depth, so it follows both.
+    [[nodiscard]] Result<void> RebuildLightSet();
+    [[nodiscard]] Result<void> DrawScreen(std::string_view label, const Target& target,
+                                          rhi::PipelineHandle pipeline,
+                                          rhi::TransientSlice uniforms,
+                                          rhi::TextureSetHandle textures);
+    [[nodiscard]] Result<void> DrawLightEffects(rhi::TransientSlice uniforms);
     [[nodiscard]] std::array<Mat4, kCascades> CascadeMatrices(const RenderScene& scene) const;
     [[nodiscard]] Result<void> DrawShadows(const RenderScene& scene,
                                            const std::array<Cascade, kCascades>& cascades);
@@ -169,14 +194,27 @@ private:
     rhi::PipelineHandle sky_;
     rhi::PipelineHandle water_;
     rhi::PipelineHandle post_;
+    rhi::PipelineHandle light_;
+    rhi::PipelineHandle lightBlur_;
+    rhi::PipelineHandle compose_;
+    rhi::PipelineHandle bloomDown_;
+    rhi::PipelineHandle bloomUp_;
     rhi::PipelineHandle shadowTerrain_;
     rhi::PipelineHandle shadowObject_;
     rhi::PipelineHandle shadowFoliage_;
 
-    rhi::TextureHandle sceneColor_;
+    Target sceneColor_;
+    Target lightRaw_;
+    Target lightSmooth_;
+    Target composed_;
+    std::array<BloomLevel, kBloomLevels> bloom_;
     rhi::TextureHandle sceneDepth_;
     rhi::TextureHandle shadowAtlas_;
-    rhi::TextureSetHandle sceneSet_;
+    rhi::TextureSetHandle plainPostSet_; ///< Scene without light effects.
+    rhi::TextureSetHandle postSet_;
+    rhi::TextureSetHandle lightSet_;
+    rhi::TextureSetHandle lightBlurSet_;
+    rhi::TextureSetHandle composeSet_;
     rhi::TextureSetHandle shadowSet_;
 
     SurfaceExtent surface_;

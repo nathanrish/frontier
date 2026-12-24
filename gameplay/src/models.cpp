@@ -292,7 +292,35 @@ MeshData Simple(ModelPart part) {
 
 } // namespace
 
-MeshData BuildModelPart(ModelPart part) {
+namespace {
+
+SurfaceKind SurfaceOf(ModelPart part) {
+    switch (part) {
+    case ModelPart::HumanTorso:
+    case ModelPart::HumanVest:
+    case ModelPart::HumanSkirt:
+    case ModelPart::HumanHat:
+    case ModelPart::HumanUpperArm:
+    case ModelPart::HumanForearm:
+    case ModelPart::HumanThigh:
+    case ModelPart::HumanShin: return SurfaceKind::Cloth;
+    case ModelPart::HumanHair:
+    case ModelPart::HorseBody:
+    case ModelPart::HorseNeck:
+    case ModelPart::HorseMane:
+    case ModelPart::HorseUpperLeg:
+    case ModelPart::HorseLowerLeg:
+    case ModelPart::HorseTail:
+    case ModelPart::DeerBody:
+    case ModelPart::DeerNeck:
+    case ModelPart::Rabbit: return SurfaceKind::Hide;
+    case ModelPart::Barrel:
+    case ModelPart::Crate: return SurfaceKind::Wood;
+    default: return SurfaceKind::Plain;
+    }
+}
+
+MeshData Shape(ModelPart part) {
     switch (part) {
     case ModelPart::HumanTorso: return HumanTorso(0.0F);
     case ModelPart::HumanVest: return HumanTorso(0.018F);
@@ -327,6 +355,15 @@ MeshData BuildModelPart(ModelPart part) {
     case ModelPart::WindmillBlades: return WindmillBlades();
     default: return Simple(part);
     }
+}
+
+} // namespace
+
+MeshData BuildModelPart(ModelPart part) {
+    MeshData mesh = Shape(part);
+    SetSurface(mesh, SurfaceOf(part));
+    SmoothNormals(mesh);
+    return mesh;
 }
 
 void DrawList::Clear() {

@@ -182,7 +182,8 @@ void WorldView::Extract(RenderScene& scene) const {
                                          std::ceil(static_cast<float>(batch.count) * density)),
                                      .bounds = props,
                                      .material = Material::Object,
-                                     .castsShadow = !shrub || nearby});
+                                     .castsShadow = !shrub || nearby,
+                                     .distantShadowMesh = props_[kind].distant});
         }
     });
     grass_.ForEachActive([&](CellCoord, const GrassCell& cell, float) {
