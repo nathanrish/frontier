@@ -8,16 +8,26 @@ export const frames = (count) => (software ? Math.ceil(count / 20) : count);
 
 export const telemetry = (page) => page.evaluate(() => globalThis.frontier.telemetry());
 
-/** A timeout shows whether the page was hidden, since browsers stop drawing hidden pages. */
-export async function waitForFrames(page, count) {
-  await expect.poll(() => page.evaluate((wanted) => {
-    const now = globalThis.frontier?.telemetry();
-    const drawn = now?.frames ?? 0;
-    return {
-      enough: drawn >= wanted, drawn, state: now?.state, hidden: document.hidden, focused: document.hasFocus(),
-      scans: globalThis.frontier?.scans(),
-    };
-  }, count)).toMatchObject({ enough: true });
+/**
+ * A timeout shows how far the page got, and whether it was hidden, since browsers stop drawing
+ * hidden pages. `logs` are the page's own messages, if the caller has them.
+ */
+export async function waitForFrames(page, count, logs = []) {
+  let last;
+  try {
+    await expect.poll(async () => {
+      last = await page.evaluate(() => {
+        const now = globalThis.frontier?.telemetry();
+        return {
+          drawn: now?.frames ?? 0, state: now?.state, hidden: document.hidden, focused: document.hasFocus(),
+          scans: globalThis.frontier?.scans(), message: document.getElementById('message')?.textContent,
+        };
+      });
+      return last.drawn;
+    }).toBeGreaterThanOrEqual(count);
+  } catch (error) {
+    throw new Error(`${count} frames were not drawn in time: ${JSON.stringify(last)}\n${logs.join('\n')}`, { cause: error });
+  }
 }
 
 /** Waits until everything around the camera is loaded. A timeout shows whether frames still ran. */
@@ -32,16 +42,17 @@ export async function settle(page) {
 /** Opens the game, waits for it to render, and collects anything the page reports as an error. */
 export async function open(page, query = 'camera=fly') {
   const problems = [];
-  const logs = [];
+  const logs = []; // Each starts with the time since the page was opened.
+  const opened = Date.now();
   page.on('pageerror', (error) => problems.push(`exception: ${error.message}`));
   page.on('console', (message) => {
-    logs.push(message.text());
+    logs.push(`${Date.now() - opened} ms  ${message.text()}`);
     if (message.type() === 'error') problems.push(`console: ${message.text()}`);
   });
   await page.goto(`/index.html?${query}${software ? '&quality=low' : ''}`);
-  await waitForFrames(page, 5);
+  await waitForFrames(page, 5, logs);
   await settle(page);
-  await waitForFrames(page, frames(30));
+  await waitForFrames(page, frames(30), logs);
   return { problems, logs };
 }
 

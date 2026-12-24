@@ -105,6 +105,7 @@ void RequestDevice(const std::shared_ptr<SharedState>& state) {
                             MakeError(ErrorCode::GpuDeviceRequestFailed, ToString(message)));
                 return;
             }
+            state->logger->Write(LogLevel::Info, "webgpu", "device granted");
             wgpu::Limits limits;
             device.GetLimits(&limits);
             state->info.maxTextureDimension2D = limits.maxTextureDimension2D;
@@ -156,6 +157,7 @@ public:
                                 MakeError(ErrorCode::GpuUnavailable, ToString(message)));
                     return;
                 }
+                state->logger->Write(LogLevel::Info, "webgpu", "adapter granted");
                 state->adapter = std::move(adapter);
                 RequestDevice(state);
             });

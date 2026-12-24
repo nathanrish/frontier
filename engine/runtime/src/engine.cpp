@@ -195,7 +195,9 @@ bool Engine::Tick() {
     const double cpu = (platform_.NowSeconds() - start) * 1000.0;
     cpuMs_.Add(cpu);
     quality_.Update(frameClock_.RawDelta() * 1000.0, cpu, device_->LastGpuFrameMs());
-    ++frames_;
+    if (++frames_ == 1) {
+        logger_.Write(LogLevel::Info, "engine", "first frame drawn");
+    }
     if (consecutiveRecoveries_ > 0 && frames_ % kStableFramesAfterRecovery == 0) {
         consecutiveRecoveries_ = 0;
     }
