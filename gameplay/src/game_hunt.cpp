@@ -267,7 +267,7 @@ void Game::DrawHunt(float time, RenderScene& scene) {
             draws_.Add(ModelPart::HoofPrint,
                        {field_->Ground(at.position.x, at.position.y), lie * YawRotation(at.yaw)},
                        glm::mix(Vec3{0.62F, 0.66F, 0.74F}, Vec3{0.10F, 0.11F, 0.14F}, left),
-                       Vec3{0.75F + (0.35F * left), 1.0F, 0.9F + (0.45F * left)});
+                       Vec3{0.7F + (0.4F * left), 1.0F, 0.9F + (0.6F * left)});
         };
         if (left > 0.0F) {
             VisitPrints(quest_.Letters(), {camera_.position.x, camera_.position.z}, kPrintReach,

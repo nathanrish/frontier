@@ -215,7 +215,7 @@ FightSite BuildCampSite(const TerrainField& field, const HighCamp& camp, const C
                            .halfWidth = 17.0F,
                            .weakest = foot + Vec3{0.0F, 1.0F, 0.0F},
                            .reach = 28.0F,
-                           .lowest = camp.center.y + 6.0F};
+                           .lowest = camp.center.y + 1.5F};
 
     if (crew.horses) {
         site.riders = {lifted(-1868.0F, 4.0F)};

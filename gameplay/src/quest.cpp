@@ -118,12 +118,12 @@ constexpr std::array kHomeReleased{
     Line{kMarshal, "The cell is full of firewood. Take your sister in by the stove, son, before I "
                    "remember who you are."}};
 constexpr std::array kHomeKilled{
-    Line{kRuth, "He told me. All of it, on the way down. He did not leave anything out."},
-    Line{kMarshal, "And?"},
-    Line{kRuth, "And he came up that mountain for me. I do not know what to do with both of those "
+    Line{kRuth, "You told me all of it, on the way down. You did not leave anything out."},
+    Line{kYou, "No, ma'am."},
+    Line{kRuth, "And you came up that mountain for me. I do not know what to do with both of those "
                 "things."},
-    Line{kYou, "There is a letter of yours that I never answered."},
-    Line{kRuth, "Then sit down, and write it."}};
+    Line{kYou, "There is a letter of yours that nobody ever answered."},
+    Line{kRuth, "Then sit down, and help me write it."}};
 constexpr std::array kHomeOpen{
     Line{kMarshal, "Miss Cole. I am sorry it was not him that came for you."},
     Line{kRuth, "Somebody did. I will leave a letter here, in case he passes through."},

@@ -410,9 +410,12 @@ public:
     }
     bool FightUntil(double stage, int seconds) {
         for (int i = 0; i < seconds * 60 && Value("stage") != stage; ++i) {
-            // Only a chase needs riding.
-            input.Set(Key::W, Value("stage") == 6.0 || Value("stage") == 12.0);
-            input.Set(Key::Shift, Value("stage") == 6.0 || Value("stage") == 12.0);
+            // Hard after whoever runs, and closer to whoever stays in cover.
+            const bool chase = Value("stage") == 6.0 || Value("stage") == 12.0;
+            const auto last = game.Fight().Outlaws().Nearest(scene.camera.position, false);
+            const bool far = last && glm::distance(*last, scene.camera.position) > 28.0F;
+            input.Set(Key::W, chase || (i > 40 * 60 && far));
+            input.Set(Key::Shift, chase);
             Fight();
         }
         input.ReleaseAll();

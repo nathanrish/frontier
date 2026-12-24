@@ -40,7 +40,7 @@ struct HoofPrint {
 /// Calls `visit` for the prints of a leg that are within reach of a place. Always the same prints.
 template <typename Visit>
 void VisitPrints(std::size_t leg, const Vec2& near, float reach, const Visit& visit) {
-    constexpr float kSpacing = 0.55F;
+    constexpr float kSpacing = 0.34F;
     const std::span<const Vec2> points = TrailLeg(leg);
     std::uint64_t index = 0;
     for (std::size_t i = 0; i + 1 < points.size(); ++i) {

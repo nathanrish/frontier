@@ -34,6 +34,11 @@ public:
     /// 0 to 1: how much of the ground trees should cover.
     [[nodiscard]] float Forest(float x, float z) const;
 
+    /// Metres to the old miners' trail, or to the clearing it ends in. Negative inside the
+    /// clearing.
+    [[nodiscard]] static float TrailDistance(float x, float z);
+    /// Points along the trail, from the road up into the western mountains.
+    [[nodiscard]] static std::span<const Vec2> Trail();
     /// Points along the main road, west to east.
     [[nodiscard]] static std::span<const Vec2> Road();
 };

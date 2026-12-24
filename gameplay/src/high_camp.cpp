@@ -2,35 +2,16 @@
 
 namespace frontier {
 
-namespace {
-
-// Chosen on the map: the easiest way up the valley for a horse.
-constexpr std::array kFirst{Vec2{-642.0F, 300.0F}, Vec2{-690.0F, 270.0F}, Vec2{-786.0F, 216.0F},
-                            Vec2{-882.0F, 126.0F}, Vec2{-978.0F, 60.0F},  Vec2{-1074.0F, -36.0F},
-                            Vec2{-1122.0F, -84.0F}};
-constexpr std::array kSecond{Vec2{-1122.0F, -84.0F}, Vec2{-1218.0F, -150.0F},
-                             Vec2{-1314.0F, -228.0F}, Vec2{-1410.0F, -258.0F},
-                             Vec2{-1554.0F, -258.0F}};
-constexpr std::array kThird{Vec2{-1554.0F, -258.0F}, Vec2{-1602.0F, -246.0F},
-                            Vec2{-1650.0F, -216.0F}, Vec2{-1674.0F, -168.0F},
-                            Vec2{-1674.0F, -120.0F}, Vec2{-1680.0F, -72.0F}};
-constexpr std::array kLast{Vec2{-1680.0F, -72.0F}, Vec2{-1716.0F, -24.0F}, Vec2{-1764.0F, 12.0F},
-                           Vec2{-1812.0F, 24.0F}};
-
-} // namespace
-
 std::span<const Vec2> TrailLeg(std::size_t leg) {
-    switch (leg) {
-    case 0: return kFirst;
-    case 1: return kSecond;
-    case 2: return kThird;
-    default: return kLast;
-    }
+    // Where the camp fires are.
+    constexpr std::array<std::size_t, 5> kEnds{0, 6, 10, 15, 18};
+    const std::size_t first = kEnds.at(leg);
+    return TerrainField::Trail().subspan(first, kEnds.at(leg + 1) - first + 1);
 }
 
 HighCamp BuildHighCamp(const TerrainField& field) {
     HighCamp camp;
-    camp.trailhead = field.Ground(kFirst.front().x, kFirst.front().y);
+    camp.trailhead = field.Ground(TrailLeg(0).front().x, TrailLeg(0).front().y);
     for (std::size_t i = 0; i < HighCamp::kLetters; ++i) {
         // Beside the tracks, so that nobody has ridden through the ashes.
         const Vec2 end = TrailLeg(i).back();

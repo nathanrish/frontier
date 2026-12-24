@@ -11,6 +11,7 @@ The handover defines M0 and describes success as "a playable, visually compellin
 | **M4** Playable slice | Interaction, a short objective, sound, saving, on-screen guidance | A new player can start, finish the objective, leave, and come back to their progress | Done |
 | **M5** Ambush at the ford | Gunfight on foot and horseback, tumbling bodies, dynamite, a chase, and a choice that changes the ending | The mission can be won and lost in both browsers | Done |
 | **M6** Extreme weather | Temperature by place, hour and day; snow, heat, dust storms, blizzards and lightning that act on the player and on loose things | Every kind can be met or picked in both browsers, and the ambush can still be won | Done |
+| **M7** The hunt | A second mission that follows from the choice at the ford: tracks in a blizzard, a camp to surprise, an avalanche to set off, and a second choice | It can be finished after each ending of the first mission, also from an older saved game | Done |
 
 A milestone counts as done when its tests pass in both Firefox and Chrome. The tests play the whole story by key press, natively and in both browsers. In the browsers they move the player between places instead of riding the whole way.
 

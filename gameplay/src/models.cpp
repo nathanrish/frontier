@@ -242,6 +242,18 @@ MeshData WindmillBlades() {
     return builder.Take();
 }
 
+/// A hollow in the snow. It is lit as its own steep sides would be, which also keeps new snow off.
+MeshData Print() {
+    MeshBuilder builder;
+    builder.SetColor(kNeutral);
+    builder.Cylinder({0.0F, 0.0F, 0.0F}, 0.012F, 0.105F, 0.095F, 8);
+    MeshData mesh = builder.Take();
+    for (Vertex& vertex : mesh.vertices) {
+        vertex.normal = PackNormal({0.0F, 0.1F, 0.995F});
+    }
+    return mesh;
+}
+
 MeshData Simple(ModelPart part) {
     MeshBuilder builder;
     switch (part) {
@@ -296,10 +308,6 @@ MeshData Simple(ModelPart part) {
     case ModelPart::SnowLump:
         builder.SetColor({0.78F, 0.81F, 0.86F});
         builder.Blob({0.0F, 0.0F, 0.0F}, Vec3{0.5F}, 0.22F, 5, 1);
-        break;
-    case ModelPart::HoofPrint:
-        builder.SetColor(kNeutral);
-        builder.Cylinder({0.0F, 0.0F, 0.0F}, 0.012F, 0.105F, 0.095F, 8);
         break;
     case ModelPart::Revolver:
         builder.SetColor({0.090F, 0.088F, 0.092F});
@@ -399,6 +407,7 @@ MeshData Shape(ModelPart part) {
     case ModelPart::Barrel: return Barrel();
     case ModelPart::Crate: return Crate();
     case ModelPart::WindmillBlades: return WindmillBlades();
+    case ModelPart::HoofPrint: return Print();
     default: return Simple(part);
     }
 }

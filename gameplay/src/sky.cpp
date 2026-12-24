@@ -92,7 +92,9 @@ Environment EvaluateEnvironment(double hour, const Weather& weather, double seco
     env.fogDensity = 0.00022F + (0.00025F * mist) + (0.0007F * weather.rain) +
                      (0.0085F * weather.fog * weather.fog) +
                      (0.030F * weather.dust * weather.dust) + (0.0003F * scorch);
-    env.fogFalloff = 0.010F + (0.012F * weather.fog);
+    // Fog lies in the valleys. Driven snow reaches all the way up the mountains.
+    const float driven = std::clamp(weather.warmth / -29.0F, 0.0F, 1.0F) * weather.rain;
+    env.fogFalloff = std::lerp(0.010F + (0.012F * weather.fog), 0.003F, driven);
     // Eyes adapt quickly after sunset, before the moon gives any light.
     env.exposure = std::lerp(std::lerp(1.9F, 2.6F, night), 0.62F, std::sqrt(day));
     env.saturation = 1.08F - (0.22F * weather.rain) - (0.10F * scorch);
