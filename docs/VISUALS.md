@@ -32,6 +32,10 @@ Distant trees in Firefox, before and after:
 
 ![Distant trees](evidence/visuals/distant-trees.jpg)
 
+Oaks and pines in several shapes, in Chrome:
+
+![Varied trees](evidence/visuals/varied-trees.jpg)
+
 Oaks come in three shapes and pines in two. Faces do not move yet, deer are still made of rigid parts, and the cacti have no scans.
 
 ## Ranked plan
