@@ -3,6 +3,7 @@
 #include "frontier/gameplay/collision.h"
 #include "frontier/gameplay/creatures.h"
 #include "frontier/gameplay/figure.h"
+#include "frontier/gameplay/horse.h"
 #include "frontier/gameplay/models.h"
 #include "frontier/gameplay/person.h"
 #include "frontier/gameplay/player.h"
@@ -64,6 +65,9 @@ public:
     /// Realistic people from the page. Until they and their images are there, simple ones stand in.
     [[nodiscard]] Result<void> SetPeople(std::span<const std::byte> file);
 
+    /// The realistic horse from the page. The simple one stands in until it is there.
+    [[nodiscard]] Result<void> SetHorse(std::span<const std::byte> file);
+
     [[nodiscard]] SoundState Sound() const;
     /// Empty while there is nothing to save, as with the free camera.
     [[nodiscard]] std::string Save() const;
@@ -97,6 +101,7 @@ private:
         MeshHandle wagon;
         MeshHandle figure;
         std::array<std::array<MeshHandle, Cast::kLevels>, kBodies> people{};
+        std::array<MeshHandle, HorseBody::kLevels> horse{};
         InstancesHandle identity;
     };
 
@@ -111,9 +116,10 @@ private:
     void Whistle();
     void Say(std::string_view speaker, std::string_view text, float seconds);
     [[nodiscard]] MoveIntent Intent() const;
-    void DrawActors(float alpha);
+    void DrawActors(float alpha, RenderScene& scene);
     /// Draws everyone in people_, in the style the settings ask for.
     void DrawPeople(RenderScene& scene);
+    void DrawHorse(const HorseBody& body, const Pose& root, RenderScene& scene) const;
     void DrawCast(const Cast& cast, RenderScene& scene) const;
     void DrawRain(const Vec3& eye);
     void DrawBirds();
@@ -138,6 +144,8 @@ private:
     HumanLook look_;
     std::optional<Figure> figure_; ///< Only with the `figures` setting.
     std::optional<Cast> cast_;
+    std::optional<HorseBody> horseBody_;
+    AnimalMotion gait_; ///< Of the horse, this frame.
     std::vector<HumanDraw> people_;
 
     Camera camera_;

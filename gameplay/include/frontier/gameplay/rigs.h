@@ -47,6 +47,7 @@ struct AnimalMotion {
     float grazing{0.0F}; ///< 0 head up, 1 head down.
     float seconds{0.0F};
     bool saddled{false};
+    float speed{0.0F}; ///< Metres per second. Only the realistic horse uses it.
 };
 void DrawAnimal(DrawList& list, const Pose& root, Species species, const Vec3& coat,
                 const AnimalMotion& motion);

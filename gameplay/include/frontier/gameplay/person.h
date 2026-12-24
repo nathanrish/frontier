@@ -1,7 +1,7 @@
 #pragma once
 
 #include "frontier/gameplay/rigs.h"
-#include "frontier/graphics/mesh.h"
+#include "frontier/gameplay/skinned_model.h"
 #include "frontier/graphics/skeleton.h"
 
 #include <array>
@@ -19,10 +19,7 @@ class Cast {
 public:
     static constexpr std::size_t kLevels = 2; ///< Full detail, and a light version for afar.
 
-    struct Model {
-        MeshData mesh;
-        std::vector<SkinVertex> skin;
-    };
+    using Model = SkinnedModel;
 
     /// Fails on anything malformed.
     [[nodiscard]] static Result<Cast> Parse(std::span<const std::byte> file);

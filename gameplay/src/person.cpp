@@ -1,91 +1,16 @@
 #include "frontier/gameplay/person.h"
 
+#include "model_file.h"
+
 #include <algorithm>
 #include <cmath>
-#include <cstring>
 #include <numbers>
-#include <utility>
 
 namespace frontier {
 
 namespace {
 
-constexpr std::uint32_t kMagic = 0x504C5046U;
-constexpr std::uint32_t kMaxJoints = 64;
 constexpr std::uint32_t kMaxFrames = 4096;
-
-struct PackedVertex {
-    std::array<std::int16_t, 4> position; ///< In tenths of a millimetre; the last one is unused.
-    std::uint32_t normal;
-    std::uint32_t marks;
-    std::uint32_t uv;
-    SkinVertex skin;
-};
-static_assert(sizeof(PackedVertex) == 28);
-
-/// Reads values one after the other, and remembers when the file ends too early.
-class Reader {
-public:
-    explicit Reader(std::span<const std::byte> file) : file_(file) {}
-
-    template <typename T>
-    T Take() {
-        T value{};
-        if (file_.size() < sizeof(T)) {
-            good_ = false;
-        } else {
-            std::memcpy(&value, file_.data(), sizeof(T));
-            file_ = file_.subspan(sizeof(T));
-        }
-        return value;
-    }
-    void Skip(std::size_t bytes) {
-        good_ = good_ && bytes <= file_.size();
-        file_ = file_.subspan(std::min(bytes, file_.size()));
-    }
-    [[nodiscard]] bool Holds(std::size_t count, std::size_t size) const {
-        return good_ && count <= file_.size() / size;
-    }
-    [[nodiscard]] bool Good() const { return good_; }
-    [[nodiscard]] bool Done() const { return good_ && file_.empty(); }
-
-private:
-    std::span<const std::byte> file_;
-    bool good_{true};
-};
-
-bool ReadModel(Reader& reader, std::size_t joints, Cast::Model& model) {
-    const auto vertices = reader.Take<std::uint32_t>();
-    const auto indices = reader.Take<std::uint32_t>();
-    if (!reader.Holds(vertices, sizeof(PackedVertex)) || indices % 3 != 0) {
-        return false;
-    }
-    model.mesh.vertices.reserve(vertices);
-    model.skin.reserve(vertices);
-    for (std::uint32_t i = 0; i < vertices; ++i) {
-        const auto packed = reader.Take<PackedVertex>();
-        if (std::ranges::any_of(packed.skin.joints, [&](std::uint8_t j) { return j >= joints; })) {
-            return false;
-        }
-        const Vec3 position{packed.position[0], packed.position[1], packed.position[2]};
-        model.mesh.vertices.push_back({position * 1e-4F, packed.normal, packed.marks, packed.uv});
-        model.skin.push_back(packed.skin);
-    }
-    if (!reader.Holds(indices, sizeof(std::uint16_t))) {
-        return false;
-    }
-    model.mesh.indices.reserve(indices);
-    for (std::uint32_t i = 0; i < indices; ++i) {
-        const auto index = reader.Take<std::uint16_t>();
-        if (index >= vertices) {
-            return false;
-        }
-        model.mesh.indices.push_back(index);
-    }
-    reader.Skip((indices % 2) * sizeof(std::uint16_t));
-    SetSurface(model.mesh, SurfaceKind::Person);
-    return reader.Good();
-}
 
 bool ReadClip(Reader& reader, std::size_t joints, Clip& clip) {
     const auto frames = reader.Take<std::uint32_t>();
@@ -125,33 +50,19 @@ Result<Cast> Cast::Parse(std::span<const std::byte> file) {
                                      .context = {}});
     };
     Reader reader(file);
-    const auto magic = reader.Take<std::uint32_t>();
-    const auto joints = reader.Take<std::uint32_t>();
-    const auto members = reader.Take<std::uint32_t>();
-    if (magic != kMagic || joints == 0 || joints > kMaxJoints || members != kBodies) {
+    std::vector<int> parents;
+    if (!ReadBones(reader, kBodies, parents)) {
         return bad();
     }
-    std::vector<std::int32_t> parents(joints);
-    for (std::size_t i = 0; i < joints; ++i) {
-        parents[i] = reader.Take<std::int32_t>();
-        // The hips come first, and everything hangs on something before it.
-        if (i == 0 ? parents[i] != Skeleton::kNoParent
-                   : parents[i] < 0 || std::cmp_greater_equal(parents[i], i)) {
-            return bad();
-        }
-    }
+    const std::size_t joints = parents.size();
     Cast cast;
     for (Member& member : cast.members_) {
-        std::vector<Vec3> places(joints);
-        for (std::size_t i = 0; i < joints; ++i) {
-            places[i] = reader.Take<Vec3>();
-            const Vec3 from = i == 0 ? Vec3{0.0F} : places[static_cast<std::size_t>(parents[i])];
-            member.skeleton.Add(parents[i], {places[i] - from});
-        }
+        ReadRest(reader, parents, member.skeleton);
         for (Model& model : member.levels) {
             if (!ReadModel(reader, joints, model)) {
                 return bad();
             }
+            SetSurface(model.mesh, SurfaceKind::Person);
         }
     }
     if (reader.Take<std::uint32_t>() != kMovements) {

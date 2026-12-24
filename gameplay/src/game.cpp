@@ -445,6 +445,15 @@ Result<void> Game::SetPeople(std::span<const std::byte> file) {
     return {};
 }
 
+Result<void> Game::SetHorse(std::span<const std::byte> file) {
+    auto horse = HorseBody::Parse(file);
+    if (!horse) {
+        return std::unexpected(horse.error());
+    }
+    horseBody_ = std::move(*horse);
+    return {};
+}
+
 Result<void> Game::UseScans(Renderer& renderer) {
     scanned_ = true; // Even when it fails: the meshes made in code stay in use.
     struct Swap {
@@ -460,6 +469,16 @@ Result<void> Game::UseScans(Renderer& renderer) {
         MeshHandle& target = meshes_.parts[static_cast<std::size_t>(swap.part)];
         renderer.Destroy(target);
         target = *mesh;
+    }
+    if (horseBody_) {
+        for (std::size_t level = 0; level < HorseBody::kLevels; ++level) {
+            const SkinnedModel& model = horseBody_->ModelOf(level);
+            const auto mesh = renderer.CreateSkinnedMesh("horse", model.mesh, model.skin);
+            if (!mesh) {
+                return std::unexpected(mesh.error());
+            }
+            meshes_.horse[level] = *mesh;
+        }
     }
     if (cast_) {
         for (std::size_t body = 0; body < kBodies; ++body) {
@@ -490,7 +509,7 @@ void Game::OnStream(Renderer& renderer, JobSystem& jobs, const QualitySettings& 
     }
 }
 
-void Game::DrawActors(float alpha) {
+void Game::DrawActors(float alpha, RenderScene& scene) {
     const auto seconds = static_cast<float>(std::fmod(seconds_, 3600.0));
     people_.clear();
     creatures_.Draw(draws_, people_, camera_.position, alpha, seconds);
@@ -499,15 +518,22 @@ void Game::DrawActors(float alpha) {
     }
     const Motion horse = horse_->At(alpha);
     const Pose horsePose{horse.position, YawRotation(horse.yaw)};
-    const AnimalMotion gait{.phase = horse_->PhaseAt(alpha),
-                            .stride = horse_->Stride() * 1.5F,
-                            .grazing = horseGrazing_,
-                            .seconds = seconds,
-                            .saddled = true};
-    DrawAnimal(draws_, horsePose, Species::Horse, kHorseCoat, gait);
+    const bool realistic = horseBody_ && meshes_.horse.back();
+    gait_ = {.phase = horse_->PhaseAt(alpha),
+             .stride = horse_->Stride() * 1.5F,
+             .grazing = horseGrazing_,
+             .seconds = seconds,
+             .saddled = true,
+             .speed = horse_->Speed()};
+    if (realistic) {
+        DrawHorse(*horseBody_, horsePose, scene);
+    } else {
+        DrawAnimal(draws_, horsePose, Species::Horse, kHorseCoat, gait_);
+    }
     if (mounted_) {
-        people_.push_back(
-            {horsePose * SaddleSeat(gait), look_, {.seconds = seconds, .riding = true}});
+        people_.push_back({horsePose * (realistic ? HorseBody::Seat(gait_) : SaddleSeat(gait_)),
+                           look_,
+                           {.seconds = seconds, .riding = true}});
     } else {
         const Motion player = player_->At(alpha);
         people_.push_back({{player.position, YawRotation(player.yaw)},
@@ -539,6 +565,18 @@ void Game::DrawPeople(RenderScene& scene) {
         batch.instances.push_back(instance);
         figure_->Animate(person.motion, batch.joints);
     }
+    scene.bodies.push_back(std::move(batch));
+}
+
+void Game::DrawHorse(const HorseBody& body, const Pose& root, RenderScene& scene) const {
+    constexpr float kNear = 25.0F;
+    const bool far = glm::distance(root.position, camera_.position) > kNear;
+    SkinnedBatch batch{.mesh = meshes_.horse[far ? 1 : 0]};
+    Instance instance{.position = root.position, .scale = Vec3{1.0F}};
+    instance.SetRotation(root.rotation);
+    instance.tint = PackColor(Vec3{0.5F}, 1.0F);
+    batch.instances.push_back(instance);
+    body.Animate(gait_, batch.joints);
     scene.bodies.push_back(std::move(batch));
 }
 
@@ -672,7 +710,7 @@ void Game::OnExtract(double alpha, RenderScene& scene) {
     scene.dynamics.push_back({meshes_.windows, {windows}, false});
 
     draws_.Clear();
-    DrawActors(blend);
+    DrawActors(blend, scene);
     DrawPeople(scene);
     DrawRain(camera_.position);
     DrawBirds();

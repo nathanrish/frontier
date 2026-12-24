@@ -51,6 +51,7 @@ export function createScans(module, layers) {
   async function run() {
     await loadModels('scanned', module._frontier_set_models);
     await loadModels('people', module._frontier_set_people);
+    await loadModels('horse', module._frontier_set_horse);
     let failures = 0;
     for (;;) {
       if (module._frontier_wants_scans()) {
