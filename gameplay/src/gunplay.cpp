@@ -46,10 +46,9 @@ std::optional<LimbHit> HitLimbs(const std::array<Pose, N>& limbs,
                                 float slack) {
     std::optional<LimbHit> nearest;
     for (std::size_t i = 0; i < N; ++i) {
-        const auto distance =
-            HitCapsule(ray, limbs[i].position + (limbs[i].rotation * shapes[i].from),
-                       limbs[i].position + (limbs[i].rotation * shapes[i].to),
-                       shapes[i].radius + slack);
+        const auto distance = HitCapsule(
+            ray, limbs[i].position + (limbs[i].rotation * shapes[i].from),
+            limbs[i].position + (limbs[i].rotation * shapes[i].to), shapes[i].radius + slack);
         if (distance && (!nearest || *distance < nearest->distance)) {
             nearest = LimbHit{*distance, i};
         }

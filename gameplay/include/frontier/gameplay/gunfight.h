@@ -40,7 +40,7 @@ public:
     };
 
     explicit Gunfight(std::shared_ptr<const TerrainField> field)
-        : site_(BuildAmbush(*field)), gang_(field) {}
+        : site_(BuildAmbush(*field)), gang_(std::move(field)) {}
 
     [[nodiscard]] Wreckage& Loose() noexcept { return wreckage_; }
     [[nodiscard]] const Wreckage& Loose() const noexcept { return wreckage_; }
