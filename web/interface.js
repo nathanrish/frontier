@@ -30,6 +30,34 @@ export function createInterface() {
     mark.style.left = `${50 + (offset / 75) * 50}%`;
   }
 
+  const CHAMBERS = 6;
+  const chambers = Array.from({ length: CHAMBERS }, () => byId('ammo').appendChild(document.createElement('i')));
+  let previous = null;
+
+  /** Health, revolver and crosshair, shown only while they matter. */
+  function showFight(status) {
+    const hurt = 1 - status.health / 100;
+    byId('fight').hidden = !(status.drawn || hurt > 0 || status.stage >= 5);
+    byId('health').firstElementChild.style.width = `${status.health}%`;
+    byId('health').setAttribute('aria-valuenow', Math.round(status.health));
+    byId('ammo').hidden = !status.armed;
+    byId('ammo').setAttribute('aria-label', status.reloading ? 'Reloading' : `${status.loaded} of ${CHAMBERS} shots loaded`);
+    byId('ammo').classList.toggle('reloading', status.reloading);
+    chambers.forEach((chamber, i) => chamber.classList.toggle('full', i < status.loaded));
+    setText(byId('sticks'), status.sticks > 0 ? `Dynamite ${status.sticks}` : '');
+    byId('crosshair').hidden = !(status.aiming || status.drawn) || status.down;
+    byId('crosshair').classList.toggle('steady', status.aiming);
+    byId('hurt').style.opacity = Math.min(1, hurt * 0.9);
+    if (previous && status.hits > previous.hits) flash(byId('crosshair'), 'hit', 160);
+    if (previous && status.hurts > previous.hurts) flash(byId('hurt'), 'struck', 180);
+    previous = status;
+  }
+
+  function flash(element, name, milliseconds) {
+    element.classList.add(name);
+    setTimeout(() => element.classList.remove(name), milliseconds);
+  }
+
   let toastTimer = 0;
   return {
     show(status) {
@@ -42,6 +70,9 @@ export function createInterface() {
       setText(byId('distance'), distance === undefined ? '' : `${Math.round(distance / 5) * 5} m`);
       setText(byId('prompt-text'), status.prompt);
       byId('prompt').hidden = status.prompt === '';
+      setText(byId('choice-text'), status.choice);
+      byId('choice').hidden = status.choice === '';
+      showFight(status);
       setText(byId('speaker'), status.speaker);
       setText(byId('line'), status.line);
       byId('speech').hidden = status.line === '';

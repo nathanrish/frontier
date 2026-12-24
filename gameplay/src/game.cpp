@@ -16,7 +16,32 @@ constexpr float kPi = std::numbers::pi_v<float>;
 constexpr float kTalkReach = 2.6F;
 constexpr float kPickupReach = 2.2F;
 constexpr float kMountReach = 2.9F;
-constexpr Vec3 kHorseCoat{0.215F, 0.105F, 0.055F};
+constexpr float kJudgeReach = 6.0F;
+constexpr float kAmbushRange = 82.0F;
+constexpr float kSlowMotion = 0.28F;
+
+constexpr std::string_view kCole = "Silas Cole";
+constexpr std::string_view kYou = "You";
+constexpr std::array kFound{
+    Line{kYou, "Bullet holes, all down this side. This wagon never broke down."},
+    Line{kYou, "And a box of the rail camp's dynamite. Whoever did this missed something."}};
+constexpr std::array kWarning{
+    Line{kCole, "That is far enough, rider."},
+    Line{kCole, "One of those letters has my name in it. Leave the satchel in the road and go."},
+    Line{kYou, "The wagon did not break down, did it?"}, Line{kCole, "No. It did not."}};
+constexpr std::array kRunning{Line{kCole, "Hold them here! Hold them!"},
+                              Line{kYou, "Not this time, Cole."}};
+constexpr std::array kBeaten{Line{kCole, "Go on, then. You have read it. You know what I am."},
+                             Line{kYou, "I have not read anything. It is not my letter."},
+                             Line{kCole, "It is from my sister. She wrote to the marshal, so I "
+                                         "would be stopped before I did worse."},
+                             Line{kCole, "She was always the one with sense."}};
+constexpr std::array kCaptured{Line{kYou, "You can tell her so yourself. Get on the horse."},
+                               Line{kCole, "That is fair. That is more than fair."}};
+constexpr std::array kReleased{Line{kYou, "Ride east. Give back what you took. And write to her."},
+                               Line{kCole, "You would trust me to do that?"},
+                               Line{kYou, "No. But she would."}};
+constexpr std::array kKilled{Line{kYou, "..."}, Line{kYou, "He had stopped fighting."}};
 
 /// 0 by day, 1 when lamps should burn.
 float LampLevel(double hour) {
@@ -47,7 +72,7 @@ Game::Game(const RuntimeConfig& config, Logger& logger)
       field_(std::make_shared<const TerrainField>()), town_(BuildSettlement(*field_)),
       buildingBounds_(town_.buildings.ComputeBounds()), wagonBounds_(town_.wagon.ComputeBounds()),
       view_(field_), creatures_(field_, town_), weather_(config.weather), quest_(town_),
-      look_(PlayerLook()), hour_(config.startHour) {
+      fight_(field_), look_(PlayerLook()), hour_(config.startHour) {
     if (config.figures) {
         figure_.emplace();
     }
@@ -80,11 +105,11 @@ void Game::OnStart() {
     follow_.Reset(town_.playerYaw);
     for (const Vec3& at : town_.crates) {
         const BodyTransform start{at, YawRotation(at.x)};
-        loose_.push_back({ModelPart::Crate, start, start, {}});
+        fight_.Loose().Add({.kind = ThingKind::Crate, .current = start, .previous = start});
     }
     for (const Vec3& at : town_.barrels) {
         const BodyTransform start{at};
-        loose_.push_back({ModelPart::Barrel, start, start, {}});
+        fight_.Loose().Add({.kind = ThingKind::Barrel, .current = start, .previous = start});
     }
 }
 
@@ -112,6 +137,10 @@ void Game::OnFrame(const InputState& input, double deltaSeconds) {
     jumpQueued_ = jumpQueued_ || input.WasPressed(Key::Space);
     interactQueued_ = interactQueued_ || input.WasPressed(Key::E);
     whistleQueued_ = whistleQueued_ || input.WasPressed(Key::H);
+    fireQueued_ = fireQueued_ || input.clicked || input.WasPressed(Key::F);
+    reloadQueued_ = reloadQueued_ || input.WasPressed(Key::R);
+    throwQueued_ = throwQueued_ || input.WasPressed(Key::G);
+    otherQueued_ = otherQueued_ || input.WasPressed(Key::Q);
 }
 
 MoveIntent Game::Intent() const {
@@ -131,20 +160,53 @@ MoveIntent Game::Intent() const {
     if (length > 1.0F) {
         direction /= length;
     }
-    return {.direction = direction, .run = input_.IsDown(Key::Shift), .jump = jumpQueued_};
+    MoveIntent intent{
+        .direction = direction, .run = input_.IsDown(Key::Shift), .jump = jumpQueued_};
+    if (aim_ > 0.0F && !mounted_) {
+        intent.facing = yaw; // Eyes and revolver stay on the target.
+        intent.run = intent.run && !Aiming();
+    }
+    return intent;
+}
+
+bool Game::MayShoot() const {
+    return quest_.GetStage() != Quest::Stage::MeetMarshal && !dialog_ && !fall_ && rise_ >= 1.0F &&
+           !(mounted_ ? horse_->Swimming() : player_->Swimming());
+}
+
+bool Game::Aiming() const {
+    return MayShoot() && action_ != Action::Judge &&
+           (input_.secondaryDown || input_.IsDown(Key::Q));
 }
 
 void Game::Say(std::string_view speaker, std::string_view text, float seconds) {
+    script_.clear();
     subtitle_ = {speaker, text};
     subtitleSeconds_ = seconds;
     ++talkCount_;
 }
 
+void Game::Tell(std::span<const Line> lines) {
+    script_.clear();
+    subtitleSeconds_ = 0.0F;
+    for (const Line& line : lines) {
+        // About as long as it takes to read.
+        script_.push_back({line, 1.5F + (static_cast<float>(line.text.size()) * 0.045F)});
+    }
+}
+
 void Game::UpdateAction() {
     action_ = Action::None;
     person_.reset();
-    if (dialog_) {
+    if (dialog_ || fall_) {
         return;
+    }
+    if (quest_.GetStage() == Quest::Stage::Reckoning) {
+        const float toCole = glm::distance(PlayerPosition(), fight_.Outlaws().LeaderPosition());
+        if (toCole < kJudgeReach) {
+            action_ = Action::Judge;
+            return;
+        }
     }
     if (mounted_) {
         action_ = horse_->Speed() < 3.0F ? Action::Dismount : Action::None;
@@ -161,7 +223,7 @@ void Game::UpdateAction() {
         person_ ? glm::distance(position, creatures_.PositionOf(*person_)) : kTalkReach;
     if (person_ && toPerson < toHorse) {
         action_ = Action::Talk;
-    } else if (toHorse < kMountReach) {
+    } else if (toHorse < kMountReach && !horseFall_ && horseRise_ >= 1.0F) {
         action_ = Action::Mount;
     }
 }
@@ -193,10 +255,14 @@ void Game::Interact() {
     case Action::Collect:
         if (const auto item = quest_.MailNear(position, kPickupReach)) {
             quest_.Collect(*item);
+            if (quest_.GetStage() == Quest::Stage::ReturnToMarshal) {
+                Tell(kFound);
+            }
         }
         break;
     case Action::Mount: Mount(); break;
     case Action::Dismount: Dismount(); break;
+    case Action::Judge: Judge(Quest::Fate::Captured); break;
     case Action::None: break;
     }
 }
@@ -223,7 +289,7 @@ void Game::Dismount() {
 
 void Game::Whistle() {
     ++whistleCount_;
-    if (mounted_) {
+    if (mounted_ || horseFall_) {
         return;
     }
     horseCalled_ = 25.0F;
@@ -245,7 +311,10 @@ void Game::Whistle() {
 }
 
 void Game::StepPlayer(float step) {
-    const MoveIntent intent = Intent();
+    if (fall_) {
+        return;
+    }
+    const MoveIntent intent = rise_ < 1.0F ? MoveIntent{} : Intent();
     PhysicsWorld& physics = collision_->Physics();
     if (mounted_) {
         horse_->Step(physics, intent, {}, step);
@@ -254,15 +323,21 @@ void Game::StepPlayer(float step) {
     }
     std::vector<Obstacle> obstacles;
     creatures_.CollectObstacles(player_->Current().position, obstacles);
-    // Two circles stand in for the horse's long body.
-    const Motion& horse = horse_->Current();
-    const Vec3 along = YawRotation(horse.yaw) * Vec3{0.0F, 0.0F, -0.55F};
-    obstacles.push_back({horse.position + along, 0.42F});
-    obstacles.push_back({horse.position - along, 0.42F});
+    fight_.Outlaws().CollectObstacles(player_->Current().position, obstacles);
+    if (!horseFall_) {
+        // Two circles stand in for the horse's long body.
+        const Motion& horse = horse_->Current();
+        const Vec3 along = YawRotation(horse.yaw) * Vec3{0.0F, 0.0F, -0.55F};
+        obstacles.push_back({horse.position + along, 0.42F});
+        obstacles.push_back({horse.position - along, 0.42F});
+    }
     player_->Step(physics, intent, obstacles, step);
 }
 
 void Game::StepHorse(float step) {
+    if (horseFall_) {
+        return;
+    }
     if (mounted_) {
         horseIdle_ = 0.0F;
         horseGrazing_ = 0.0F;
@@ -290,34 +365,255 @@ void Game::StepHorse(float step) {
     horseGrazing_ += ((graze ? 1.0F : 0.0F) - horseGrazing_) * std::min(1.0F, 2.0F * step);
 }
 
-void Game::StepLoose() {
+void Game::KnockDown(const Vec3& velocity, bool horseToo, bool beaten) {
+    if (fall_) {
+        fall_->beaten = fall_->beaten || beaten;
+        return;
+    }
     PhysicsWorld& physics = collision_->Physics();
-    for (Loose& item : loose_) {
-        item.previous = item.current;
-        const bool supported = collision_->Ready(item.current.position);
-        if (item.body) {
-            if (const auto moved = physics.Transform(item.body)) {
-                item.current = *moved;
+    const HumanLimbs limbs = [&] {
+        const HumanDraw drawn = PlayerDraw(1.0F);
+        return drawn.limbs ? *drawn.limbs : PoseHuman(drawn.root, drawn.look, drawn.motion);
+    }();
+    const Vec3 carried = (mounted_ ? horse_ : player_)->Velocity();
+    if (mounted_ && horseToo && !horseFall_) {
+        const HorseLimbs horse = PoseHorse(PlayerHorseDraw(1.0F).root, HorseGait(1.0F));
+        if (auto body = HorseTumble::Start(physics, horse,
+                                           HorseParts(horse, carried + (velocity * 0.45F)))) {
+            horseFall_ = HorseFall{*body};
+        }
+    }
+    if (auto body = HumanTumble::Start(physics, limbs,
+                                       HumanParts(limbs, look_.height, carried + velocity))) {
+        fall_ = Fall{.body = *body, .beaten = beaten};
+        mounted_ = false;
+        riseFrom_.reset();
+        rise_ = 1.0F;
+    }
+}
+
+void Game::StepFalls(float step) {
+    PhysicsWorld& physics = collision_->Physics();
+    rise_ = std::min(1.0F, rise_ + (1.4F * step));
+    horseRise_ = std::min(1.0F, horseRise_ + (0.9F * step));
+    const auto standAt = [&](const Vec3& at) {
+        // Under a ledge or a floor, the ground itself may be far below.
+        const float ground = field_->Height(at.x, at.z);
+        return Vec3{at.x, std::max(ground, at.y - 0.45F) + 0.05F, at.z};
+    };
+    if (horseFall_) {
+        HorseFall& fall = *horseFall_;
+        fall.seconds += step;
+        fall.body.Step(physics);
+        const bool still = fall.seconds > 3.2F && fall.body.Speed(physics) < 1.0F;
+        if (still || fall.seconds > 7.0F) {
+            horseRiseFrom_ = fall.body.At(1.0F);
+            horseRise_ = 0.0F;
+            const Vec3 at = fall.body.Position();
+            fall.body.Remove(physics);
+            horseFall_.reset();
+            horse_->Teleport(physics, {standAt(at), horse_->Current().yaw});
+        }
+    }
+    if (fall_) {
+        Fall& fall = *fall_;
+        fall.seconds += step;
+        fall.body.Step(physics);
+        const Vec3 at = fall.body.Position();
+        const Vec3 feet = standAt(at);
+        player_->Teleport(physics, {feet, player_->Current().yaw});
+        if (fall.beaten) {
+            if (fall.seconds > 3.4F) {
+                StartOver();
             }
-            if (!supported) {
-                physics.Remove(item.body);
-                item.body = {};
-            }
-        } else if (supported) {
-            const bool crate = item.part == ModelPart::Crate;
-            const ShapeDesc shape =
-                crate ? ShapeDesc{BoxShape{Vec3{0.40F}}} : ShapeDesc{CylinderShape{0.32F, 0.45F}};
-            if (const auto body = physics.AddDynamic({.shape = shape,
-                                                      .position = item.current.position,
-                                                      .rotation = item.current.rotation,
-                                                      .mass = crate ? 22.0F : 26.0F})) {
-                item.body = *body;
-            }
+        } else if ((fall.seconds > 1.7F && fall.body.Speed(physics) < 1.2F) ||
+                   fall.seconds > 5.0F) {
+            riseFrom_ = fall.body.At(1.0F);
+            rise_ = 0.0F;
+            fall.body.Remove(physics);
+            fall_.reset();
         }
     }
 }
 
+void Game::StartOver() {
+    PhysicsWorld& physics = collision_->Physics();
+    if (horseFall_) {
+        horseRiseFrom_.reset();
+        horseFall_->body.Remove(physics);
+        horseFall_.reset();
+    }
+    vitality_.Restore();
+    if (!quest_.InFight() || !checkpoint_) {
+        // Hurt by their own dynamite somewhere else: they come round where they fell.
+        riseFrom_ = fall_->body.At(1.0F);
+        rise_ = 0.0F;
+        fall_->body.Remove(physics);
+        fall_.reset();
+        return;
+    }
+    fall_->body.Remove(physics);
+    fall_.reset();
+    rise_ = horseRise_ = 1.0F;
+    quest_.Retreat();
+    prepared_ = false;
+    script_.clear();
+    subtitleSeconds_ = 0.0F;
+    player_->Teleport(physics, checkpoint_->player);
+    horse_->Teleport(physics, checkpoint_->horse);
+    mounted_ = checkpoint_->mounted;
+    follow_.Reset(checkpoint_->mounted ? checkpoint_->horse.yaw : checkpoint_->player.yaw);
+    placed_ = false;
+    PrepareAmbush();
+    Say(kYou, "Not like that. Try it another way.", 3.5F);
+}
+
+void Game::PrepareAmbush() {
+    prepared_ = true;
+    fight_.GiveSticks();
+    PhysicsWorld& physics = collision_->Physics();
+    const auto ready = quest_.ColesFate() == Quest::Fate::Captured
+                           ? fight_.PrepareCaptive(physics, PlayerPosition())
+                           : fight_.Prepare(physics);
+    if (!ready) {
+        // Without room for the gang, the way home is simply free.
+        logger_.Write(LogLevel::Error, "world", "the ambush could not be set up",
+                      {{"reason", Describe(ready.error())}});
+        fight_.Disperse(physics);
+    }
+}
+
+void Game::Judge(Quest::Fate fate) {
+    quest_.Decide(fate);
+    checkpoint_.reset();
+    if (fate == Quest::Fate::Killed) {
+        Tell(kKilled);
+        return;
+    }
+    const bool captive = fate == Quest::Fate::Captured;
+    fight_.Release(collision_->Physics(), captive);
+    Tell(captive ? std::span<const Line>(kCaptured) : std::span<const Line>(kReleased));
+}
+
+void Game::StepStory(float step) {
+    subtitleSeconds_ = std::max(0.0F, subtitleSeconds_ - step);
+    if (subtitleSeconds_ <= 0.0F && !script_.empty() && !dialog_) {
+        subtitle_ = script_.front().line;
+        subtitleSeconds_ = script_.front().seconds;
+        script_.pop_front();
+        ++talkCount_;
+    }
+    using Stage = Quest::Stage;
+    const Stage stage = quest_.GetStage();
+    const Gunfight::Phase phase = fight_.GetPhase();
+    const Vec3 at = PlayerPosition();
+    if (stage == Stage::ReturnToMarshal && !prepared_ &&
+        (quest_.ColesFate() == Quest::Fate::Open || quest_.ColesFate() == Quest::Fate::Captured)) {
+        PrepareAmbush();
+    } else if (stage == Stage::ReturnToMarshal && phase != Gunfight::Phase::Quiet &&
+               quest_.ColesFate() == Quest::Fate::Open) {
+        const bool provoked = phase != Gunfight::Phase::Waiting || noise_ > 0.0F;
+        const float distance = glm::distance(at, fight_.Site().center);
+        if (distance < kAmbushRange || (provoked && distance < kAmbushRange * 2.0F)) {
+            checkpoint_ = Checkpoint{player_->Current(), horse_->Current(), mounted_};
+            quest_.SpringAmbush();
+            if (phase == Gunfight::Phase::Waiting) {
+                Tell(kWarning);
+            }
+        }
+    } else if (stage == Stage::Ambush &&
+               glm::distance(at, fight_.Site().center) > kAmbushRange * 3.0F) {
+        // Got away. The gang goes back to waiting, in case the player does too.
+        quest_.Retreat();
+        PrepareAmbush();
+        Say(kYou, "Lost them. There must be another way across.", 3.0F);
+    } else if (stage == Stage::Ambush) {
+        if (phase == Gunfight::Phase::Waiting) {
+            const bool close = glm::distance(at, fight_.Site().center) < 34.0F;
+            const bool heard = script_.empty() && subtitleSeconds_ <= 0.0F;
+            if (heard || close || noise_ > 0.0F) {
+                fight_.Attack();
+                Say(kCole, "Have it your way!", 2.0F);
+            }
+        } else if (phase == Gunfight::Phase::Chasing) {
+            quest_.BeginChase();
+            Tell(kRunning);
+        }
+    }
+    if ((stage == Stage::Ambush || stage == Stage::Chase) && phase == Gunfight::Phase::Beaten) {
+        quest_.BeginReckoning();
+        Tell(kBeaten);
+    }
+    if (stage == Stage::Reckoning && phase == Gunfight::Phase::Dead) {
+        Judge(Quest::Fate::Killed);
+    }
+    const bool jailed = quest_.ColesFate() == Quest::Fate::Captured;
+    if (stage == Stage::Done && prepared_ &&
+        (!jailed || glm::distance(at, town_.marshal) > 130.0F)) {
+        prepared_ = false; // Locked up by now, or gone.
+        fight_.Disperse(collision_->Physics());
+    }
+}
+
+void Game::StepFight(float step) {
+    const bool allowed = MayShoot();
+    const Vec3 at = PlayerPosition();
+    const bool inTown = std::abs(at.x) < 92.0F && std::abs(at.z) < 42.0F;
+    Gunfight::Trigger trigger{.fire = std::exchange(fireQueued_, false) && allowed,
+                              .reload = std::exchange(reloadQueued_, false) && allowed,
+                              .throwStick = std::exchange(throwQueued_, false) && allowed,
+                              .look = {camera_.position, camera_.Forward()}};
+    if (inTown && (trigger.fire || trigger.throwStick)) {
+        trigger.fire = trigger.throwStick = false;
+        Say(kYou, "Not in town.", 2.0F);
+    }
+    drawn_ = std::max(0.0F, drawn_ - step);
+    if (Aiming() || trigger.fire || trigger.reload) {
+        drawn_ = 3.0F;
+    }
+    const bool raised = Aiming() || (drawn_ > 2.2F && !fight_.Gun().Reloading());
+    aim_ = trigger.fire ? 1.0F : std::clamp(aim_ + ((raised ? 6.0F : -4.0F) * step), 0.0F, 1.0F);
+
+    const HumanDraw drawn = PlayerDraw(1.0F);
+    const HumanLimbs limbs = PoseHuman(drawn.root, drawn.look, drawn.motion);
+    const Walker& mover = mounted_ ? *horse_ : *player_;
+    // Once the story is over Cole waits by the marshal rather than following the player.
+    const bool delivered = quest_.GetStage() == Quest::Stage::Done;
+    const Vec3 target = delivered ? town_.marshal + Vec3{0.0F, 0.0F, 9.0F} : at;
+    const Gunfight::Shooter shooter{
+        .target = {.position = target,
+                   .chest = limbs[static_cast<std::size_t>(HumanLimb::Chest)].position +
+                            Vec3{0.0F, 0.35F, 0.0F},
+                   .velocity = fall_ ? Vec3{0.0F} : mover.Velocity(),
+                   .mounted = mounted_ && !fall_,
+                   .standing = !fall_ && rise_ >= 1.0F},
+        .muzzle = (limbs[static_cast<std::size_t>(HumanLimb::RightForearm)] *
+                   RevolverGrip(look_.height) * Pose{{0.0F, 0.055F, -0.28F}})
+                      .position};
+    const std::uint32_t shots = fight_.Gun().Loaded() > 0 ? fight_.Shots() : 0U;
+    const Gunfight::Harm harm = fight_.Step(
+        shooter, trigger, collision_->Physics(),
+        [this](const Vec3& place) { return collision_->Ready(place); }, step);
+    noise_ = shots != 0U && fight_.Shots() != shots ? 1.5F : std::max(0.0F, noise_ - step);
+    slow_ = std::max(slow_, fight_.Drama());
+    vitality_.Step(step);
+    if (harm.damage > 0.0F && !(fall_ && fall_->beaten)) {
+        ++hurts_;
+        vitality_.Hurt(harm.damage);
+        if (!vitality_.Alive()) {
+            KnockDown(harm.thrown + Vec3{0.0F, 1.5F, 0.0F}, glm::length(harm.thrown) > 0.0F, true);
+        }
+    }
+    if (glm::length(harm.thrown) > 0.0F) {
+        KnockDown(harm.thrown, true, false);
+    }
+}
+
 void Game::OnFixedUpdate(double stepSeconds, JobSystem& jobs) {
+    if (slow_ > 0.0F) {
+        slow_ -= static_cast<float>(stepSeconds);
+        stepSeconds *= static_cast<double>(kSlowMotion);
+    }
     const auto step = static_cast<float>(stepSeconds);
     seconds_ += stepSeconds;
     if (config_.dayMinutes > 0.0) {
@@ -337,12 +633,15 @@ void Game::OnFixedUpdate(double stepSeconds, JobSystem& jobs) {
         return;
     }
 
-    subtitleSeconds_ = std::max(0.0F, subtitleSeconds_ - step);
+    StepFalls(step);
     if (collision_->Ready(PlayerPosition())) {
         placed_ = true;
         UpdateAction();
         if (std::exchange(interactQueued_, false)) {
             Interact();
+        }
+        if (std::exchange(otherQueued_, false) && action_ == Action::Judge) {
+            Judge(Quest::Fate::Released);
         }
         if (std::exchange(whistleQueued_, false)) {
             Whistle();
@@ -350,6 +649,7 @@ void Game::OnFixedUpdate(double stepSeconds, JobSystem& jobs) {
         StepPlayer(step);
         jumpQueued_ = false;
         quest_.Step(PlayerPosition());
+        StepStory(step);
     } else {
         player_->Hold();
         if (mounted_) {
@@ -357,7 +657,7 @@ void Game::OnFixedUpdate(double stepSeconds, JobSystem& jobs) {
         }
     }
     StepHorse(step);
-    StepLoose();
+    StepFight(step);
     if (dialog_) {
         if (const auto listener = creatures_.PersonNear(PlayerPosition(), kTalkReach * 1.5F)) {
             creatures_.Hold(*listener, PlayerPosition(), 1.0F);
@@ -365,7 +665,8 @@ void Game::OnFixedUpdate(double stepSeconds, JobSystem& jobs) {
     }
     const float noise =
         mounted_ ? std::min(horse_->Stride(), 2.0F) : std::min(player_->Speed() / 4.0F, 1.2F);
-    creatures_.Step({PlayerPosition(), noise}, hour_, collision_->Physics(), step);
+    creatures_.Step({PlayerPosition(), noise_ > 0.0F ? 4.0F : noise}, hour_, collision_->Physics(),
+                    step);
     collision_->Physics().Step(step);
 }
 
@@ -493,31 +794,75 @@ void Game::OnStream(Renderer& renderer, JobSystem& jobs, const QualitySettings& 
 void Game::DrawActors(float alpha) {
     const auto seconds = static_cast<float>(std::fmod(seconds_, 3600.0));
     people_.clear();
+    horses_.clear();
     creatures_.Draw(draws_, people_, camera_.position, alpha, seconds);
     if (flying_ || !player_ || !horse_) {
         return;
     }
-    const Motion horse = horse_->At(alpha);
-    const Pose horsePose{horse.position, YawRotation(horse.yaw)};
-    const AnimalMotion gait{.phase = horse_->PhaseAt(alpha),
-                            .stride = horse_->Stride() * 1.5F,
-                            .grazing = horseGrazing_,
-                            .seconds = seconds,
-                            .saddled = true};
-    DrawAnimal(draws_, horsePose, Species::Horse, kHorseCoat, gait);
+    horses_.push_back(PlayerHorseDraw(alpha));
+    people_.push_back(PlayerDraw(alpha));
+    fight_.Outlaws().Draw(people_, horses_, alpha, seconds);
+    for (const HorseDraw& horse : horses_) {
+        if (horse.limbs) {
+            DrawHorse(draws_, *horse.limbs, horse.coat);
+        } else {
+            DrawAnimal(draws_, horse.root, Species::Horse, horse.coat, horse.motion);
+        }
+    }
+}
+
+AnimalMotion Game::HorseGait(float alpha) const {
+    return {.phase = horse_->PhaseAt(alpha),
+            .stride = horse_->Stride() * 1.5F,
+            .grazing = horseGrazing_,
+            .seconds = static_cast<float>(std::fmod(seconds_, 3600.0)),
+            .saddled = true};
+}
+
+HorseDraw Game::PlayerHorseDraw(float alpha) const {
+    const Motion at = horse_->At(alpha);
+    HorseDraw horse{.root = {at.position, YawRotation(at.yaw)}, .motion = HorseGait(alpha)};
+    if (horseFall_) {
+        horse.limbs = horseFall_->body.At(alpha);
+        horse.root.position = (*horse.limbs)[0].position;
+    } else if (horseRiseFrom_ && horseRise_ < 1.0F) {
+        horse.limbs = MixLimbs(*horseRiseFrom_, PoseHorse(horse.root, horse.motion),
+                               Smoothstep(0.0F, 1.0F, horseRise_));
+    }
+    return horse;
+}
+
+HumanDraw Game::PlayerDraw(float alpha) const {
+    const float reload = fight_.Gun().Reloading() ? 1.0F : 0.0F;
+    HumanDraw drawn{.look = look_,
+                    .motion = {.seconds = static_cast<float>(std::fmod(seconds_, 3600.0)),
+                               .riding = mounted_,
+                               .aim = aim_ * (1.0F - reload),
+                               .aimPitch = camera_.pitch,
+                               .recoil = fight_.Gun().Recoil(),
+                               .reloading = reload,
+                               .armed = drawn_ > 0.0F || reload > 0.0F}};
     if (mounted_) {
-        people_.push_back(
-            {horsePose * SaddleSeat(gait), look_, {.seconds = seconds, .riding = true}});
+        const Motion horse = horse_->At(alpha);
+        drawn.root = Pose{horse.position, YawRotation(horse.yaw)} * SaddleSeat(HorseGait(alpha));
+        drawn.motion.aimYaw =
+            std::clamp(std::remainder(follow_.Yaw() - horse.yaw, 2.0F * kPi), -2.2F, 2.2F);
     } else {
         const Motion player = player_->At(alpha);
-        people_.push_back({{player.position, YawRotation(player.yaw)},
-                           look_,
-                           {.phase = player_->PhaseAt(alpha),
-                            .stride = player_->Stride(),
-                            .airborne = player_->Airborne(),
-                            .swimming = player_->SwimBlend(),
-                            .seconds = seconds}});
+        drawn.root = {player.position, YawRotation(player.yaw)};
+        drawn.motion.phase = player_->PhaseAt(alpha);
+        drawn.motion.stride = player_->Stride();
+        drawn.motion.airborne = player_->Airborne();
+        drawn.motion.swimming = player_->SwimBlend();
     }
+    if (fall_) {
+        drawn.limbs = fall_->body.At(alpha);
+        drawn.root.position = (*drawn.limbs)[0].position;
+    } else if (riseFrom_ && rise_ < 1.0F) {
+        drawn.limbs = MixLimbs(*riseFrom_, PoseHuman(drawn.root, drawn.look, drawn.motion),
+                               Smoothstep(0.0F, 1.0F, rise_));
+    }
+    return drawn;
 }
 
 void Game::DrawPeople(RenderScene& scene) {
@@ -527,7 +872,11 @@ void Game::DrawPeople(RenderScene& scene) {
     }
     if (!figure_) {
         for (const HumanDraw& person : people_) {
-            DrawHuman(draws_, person.root, person.look, person.motion);
+            if (person.limbs) {
+                DrawHuman(draws_, *person.limbs, person.look, person.look.hasSkirt, false);
+            } else {
+                DrawHuman(draws_, person.root, person.look, person.motion);
+            }
         }
         return;
     }
@@ -639,9 +988,16 @@ void Game::AddLights(float lamps, RenderScene& scene) const {
 void Game::OnExtract(double alpha, RenderScene& scene) {
     const auto blend = static_cast<float>(alpha);
     if (!flying_ && player_ && horse_) {
-        const Motion focus = mounted_ ? horse_->At(blend) : player_->At(blend);
-        follow_.Update(camera_, focus.position, mounted_, false, collision_->Physics(), *field_,
+        Vec3 focus = (mounted_ ? horse_ : player_)->At(blend).position;
+        if (fall_) {
+            focus = fall_->body.At(blend)[0].position - Vec3{0.0F, 0.9F, 0.0F};
+        }
+        follow_.Update(camera_, focus, mounted_, Aiming(), collision_->Physics(), *field_,
                        frameSeconds_);
+        const float shake = fight_.Sights().Shaking();
+        const auto beat = static_cast<float>(std::fmod(seconds_, 100.0)) * 47.0F;
+        camera_.yaw += shake * shake * 0.035F * std::sin(beat);
+        camera_.pitch += shake * shake * 0.045F * std::sin((beat * 1.31F) + 1.0F);
     }
     scene.camera = camera_;
     scene.environment =
@@ -677,10 +1033,8 @@ void Game::OnExtract(double alpha, RenderScene& scene) {
     DrawRain(camera_.position);
     DrawBirds();
     const auto time = static_cast<float>(std::fmod(seconds_, 1000.0));
-    for (const Loose& item : loose_) {
-        draws_.Add(item.part, {glm::mix(item.previous.position, item.current.position, blend),
-                               glm::slerp(item.previous.rotation, item.current.rotation, blend)});
-    }
+    fight_.Loose().Draw(draws_, blend);
+    fight_.Sights().Draw(draws_, scene.lights, blend);
     draws_.Add(ModelPart::WindmillBlades,
                {town_.windmillHub, glm::angleAxis(time * 0.9F, Vec3{0.0F, 0.0F, 1.0F})}, Vec3{0.5F},
                Vec3{1.0F});
@@ -712,7 +1066,8 @@ void Game::OnExtract(double alpha, RenderScene& scene) {
         const std::vector<Instance>& instances = draws_.Instances(part);
         if (!instances.empty()) {
             const bool shadow = part != ModelPart::RainDrop && part != ModelPart::Flame &&
-                                part != ModelPart::Lantern;
+                                part != ModelPart::Lantern && part != ModelPart::Puff &&
+                                part != ModelPart::Spark;
             scene.dynamics.push_back({meshes_.parts[i], instances, shadow});
         }
     }
@@ -733,6 +1088,10 @@ void Game::PlacePlayer(float x, float z) {
         return;
     }
     PhysicsWorld& physics = collision_->Physics();
+    if (fall_) {
+        fall_->body.Remove(physics);
+        fall_.reset();
+    }
     const Vec3 up{0.0F, 0.3F, 0.0F};
     horse_->Teleport(physics,
                      {field_->Ground(x + (mounted_ ? 0.0F : 2.2F), z) + up, horse_->Current().yaw});
@@ -744,13 +1103,17 @@ std::string Game::Save() const {
     if (flying_ || !player_ || !horse_ || !placed_) {
         return {};
     }
+    // A fight is not saved. The game continues from just before it.
+    const bool fighting = quest_.InFight() && checkpoint_.has_value();
     return Encode({.hour = hour_,
                    .weather = static_cast<std::uint32_t>(weather_.Preset()),
-                   .stage = static_cast<std::uint32_t>(quest_.GetStage()),
+                   .stage = static_cast<std::uint32_t>(fighting ? Quest::Stage::ReturnToMarshal
+                                                                : quest_.GetStage()),
                    .mail = quest_.Mail(),
-                   .mounted = mounted_,
-                   .player = player_->Current(),
-                   .horse = horse_->Current()});
+                   .fate = static_cast<std::uint32_t>(quest_.ColesFate()),
+                   .mounted = fighting ? checkpoint_->mounted : mounted_,
+                   .player = fighting ? checkpoint_->player : player_->Current(),
+                   .horse = fighting ? checkpoint_->horse : horse_->Current()});
 }
 
 Result<void> Game::Restore(std::string_view text) {
@@ -761,7 +1124,7 @@ Result<void> Game::Restore(std::string_view text) {
     if (flying_ || config_.freshStart || !player_ || !horse_) {
         return {};
     }
-    if (!quest_.Restore(data->stage, data->mail)) {
+    if (!quest_.Restore(data->stage, data->mail, data->fate)) {
         return std::unexpected(Error{.code = ErrorCode::InvalidArgument,
                                      .subsystem = "save",
                                      .message = "the saved story does not add up",
@@ -770,6 +1133,10 @@ Result<void> Game::Restore(std::string_view text) {
                                      .context = {}});
     }
     PhysicsWorld& physics = collision_->Physics();
+    fight_.Disperse(physics);
+    prepared_ = false;
+    checkpoint_.reset();
+    script_.clear();
     const auto place = [&](Walker& walker, Motion motion) {
         // The land may have changed since the game was saved.
         const float ground = field_->Height(motion.position.x, motion.position.z);
@@ -803,6 +1170,16 @@ SoundState Game::Sound() const {
     sound.progress = static_cast<float>(quest_.Progress());
     sound.talk = static_cast<float>(talkCount_);
     sound.whistle = static_cast<float>(whistleCount_);
+    sound.shots = static_cast<float>(fight_.Shots());
+    sound.gangShots = static_cast<float>(fight_.GangShots());
+    sound.blasts = static_cast<float>(fight_.Loose().Blasts());
+    sound.breaks = static_cast<float>(fight_.Loose().Breaks());
+    sound.hurts = static_cast<float>(hurts_);
+    sound.reloads = static_cast<float>(fight_.Reloads());
+    sound.tension =
+        quest_.GetStage() == Quest::Stage::Ambush || quest_.GetStage() == Quest::Stage::Chase
+            ? 1.0F
+            : 0.0F;
     if (!flying_ && player_ && horse_) {
         sound.swimming = mounted_ ? horse_->SwimBlend() : player_->SwimBlend();
         sound.footsteps = static_cast<float>(player_->Footfalls());
@@ -851,7 +1228,26 @@ std::string Game::StatusJson() const {
     json.Text("objective", quest_.Objective());
     const float yaw = follow_.Yaw();
     json.Number("heading", Bearing({-std::sin(yaw), -std::cos(yaw)}));
-    if (const auto marker = quest_.Marker(at)) {
+    auto marker = quest_.Marker(at);
+    if (quest_.GetStage() == Quest::Stage::Ambush) {
+        marker = fight_.Site().center;
+    } else if (quest_.InFight()) {
+        marker = fight_.Outlaws().LeaderPosition();
+    }
+    json.Integer("fate", static_cast<int>(quest_.ColesFate()));
+    json.Number("health", static_cast<double>(vitality_.Health()));
+    json.Boolean("armed", quest_.GetStage() != Quest::Stage::MeetMarshal);
+    json.Boolean("drawn", drawn_ > 0.0F || fight_.Gun().Reloading());
+    json.Boolean("aiming", Aiming());
+    json.Boolean("reloading", fight_.Gun().Reloading());
+    json.Boolean("down", fall_.has_value());
+    json.Boolean("slow", slow_ > 0.0F);
+    json.Integer("loaded", fight_.Gun().Loaded());
+    json.Integer("sticks", fight_.Sticks());
+    json.Integer("hits", fight_.Hits());
+    json.Integer("hurts", hurts_);
+    json.Integer("outlaws", fight_.Outlaws().Standing());
+    if (marker) {
         const Vec2 offset{marker->x - at.x, marker->z - at.z};
         json.Number("markerBearing", Bearing(offset));
         json.Number("markerDistance", static_cast<double>(glm::length(offset)));
@@ -864,9 +1260,11 @@ std::string Game::StatusJson() const {
     case Action::Collect: prompt = "Pick up"; break;
     case Action::Mount: prompt = "Mount"; break;
     case Action::Dismount: prompt = "Dismount"; break;
+    case Action::Judge: prompt = "Take him to the marshal"; break;
     case Action::None: break;
     }
     json.Text("prompt", dialog_ ? "Continue" : prompt);
+    json.Text("choice", action_ == Action::Judge ? "Let him go" : "");
     const Line line =
         dialog_ ? dialog_->lines[dialog_->index] : (subtitleSeconds_ > 0.0F ? subtitle_ : Line{});
     json.Text("speaker", line.speaker);

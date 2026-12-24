@@ -1,8 +1,9 @@
 // All sound is synthesised here from noise and simple tones, so there are no audio files. The game
 // decides what is heard: read() returns its SoundState (gameplay/include/frontier/gameplay/game.h)
 // as an array of levels and event counters, in this order.
-const [WIND, RAIN, RIVER, NIGHT, FIRE, SWIM, STEPS, HOOVES, THUNDER, PROGRESS, TALK, WHISTLE] =
-  Array(12).keys();
+export const SOUND_SLOTS = 19;
+const [WIND, RAIN, RIVER, NIGHT, FIRE, SWIM, STEPS, HOOVES, THUNDER, PROGRESS, TALK, WHISTLE,
+  SHOT, GANG_SHOT, BLAST, BREAK, HURT, RELOAD, TENSION] = Array(SOUND_SLOTS).keys();
 
 function noiseBuffer(context, seconds, brown) {
   const buffer = context.createBuffer(1, Math.floor(context.sampleRate * seconds), context.sampleRate);
@@ -86,15 +87,54 @@ export function createAudio(read) {
     },
     [PROGRESS]: () => [293.7, 370, 440, 587.3].forEach((f, i) => tone(f, 0.16, 1.5, i * 0.13)),
     [TALK]: () => burst(brown, 'bandpass', 380 + Math.random() * 160, 0.22, 0.01, 0.12),
+    [SHOT]: () => {
+      burst(white, 'lowpass', 5200, 0.85, 0.001, 0.09);
+      burst(brown, 'lowpass', 420, 1.0, 0.002, 0.28);
+      burst(brown, 'bandpass', 700, 0.22, 0.03, 1.1, 0.12); // Off the hills.
+    },
+    [GANG_SHOT]: () => {
+      burst(white, 'bandpass', 1500 + Math.random() * 700, 0.42, 0.001, 0.08);
+      burst(brown, 'lowpass', 360, 0.50, 0.003, 0.26);
+      burst(brown, 'bandpass', 600, 0.12, 0.04, 0.9, 0.16);
+    },
+    [BLAST]: () => {
+      burst(white, 'lowpass', 1400, 0.9, 0.002, 0.35);
+      burst(brown, 'lowpass', 140, 1.2, 0.004, 1.6);
+      burst(brown, 'lowpass', 260, 0.5, 0.15, 2.8, 0.25);
+      tone(62, 0.8, 0.9, 0, 'sine', 0.45);
+    },
+    [BREAK]: () => {
+      for (let i = 0; i < 4; i += 1) {
+        burst(white, 'bandpass', 700 + Math.random() * 1500, 0.30, 0.001, 0.05, i * 0.03 * Math.random());
+      }
+      tone(190, 0.14, 0.10, 0, 'square', 0.6);
+    },
+    [HURT]: () => {
+      burst(brown, 'lowpass', 260, 0.75, 0.003, 0.16);
+      tone(110, 0.22, 0.22, 0, 'sine', 0.6);
+    },
+    [RELOAD]: () => {
+      for (let i = 0; i < 6; i += 1) burst(white, 'highpass', 3400, 0.10, 0.001, 0.02, 0.2 + i * 0.22);
+      burst(white, 'bandpass', 2100, 0.24, 0.001, 0.04, 1.6);
+    },
     [WHISTLE]: () => { tone(1250, 0.10, 0.22, 0, 'sine', 1.5); tone(1900, 0.10, 0.34, 0.24, 'sine', 0.72); },
   };
 
   let nextPluck = 6;
   let nextCricket = 0;
+  let nextBeat = 0;
   /** Sparse plucked notes and night insects, chosen here because they carry no meaning. */
   function ambience(sound) {
     const now = context.currentTime;
-    if (now > nextPluck) {
+    if (sound[TENSION] > 0.5) {
+      // A drum and a low string for as long as the fight lasts.
+      if (now > nextBeat) {
+        [0, 0.21, 0.42].forEach((delay, i) => tone(i ? 74 : 58, i ? 0.16 : 0.34, 0.16, delay, 'sine', 0.6));
+        tone(Math.random() < 0.7 ? 73.4 : 77.8, 0.07, 0.8, 0, 'sawtooth');
+        nextBeat = now + 0.84;
+      }
+      nextPluck = now + 6;
+    } else if (now > nextPluck) {
       const scale = [146.8, 174.6, 196, 220, 261.6, 293.7];
       const notes = 2 + Math.floor(Math.random() * 3);
       for (let i = 0; i < notes; i += 1) {

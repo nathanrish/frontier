@@ -57,6 +57,8 @@ public:
     void Step(PhysicsWorld& physics, const MoveIntent& intent, std::span<const Obstacle> obstacles,
               float stepSeconds);
     void Teleport(PhysicsWorld& physics, const Motion& target);
+    /// Takes the body out of the world. The walker must not be used afterwards.
+    void Remove(PhysicsWorld& physics) const { physics.Remove(body_); }
     /// Keeps the drawn position still for a step in which Step does not run.
     void Hold() {
         previous_ = current_;

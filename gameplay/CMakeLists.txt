@@ -5,6 +5,8 @@ add_library(frontier_gameplay STATIC
     src/figure.cpp
     src/fly_camera.cpp
     src/game.cpp
+    src/gang.cpp
+    src/gunfight.cpp
     src/gunplay.cpp
     src/models.cpp
     src/person.cpp
