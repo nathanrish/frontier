@@ -1,5 +1,6 @@
 #pragma once
 
+#include "frontier/gameplay/high_camp.h"
 #include "frontier/gameplay/terrain_field.h"
 #include "frontier/graphics/mesh.h"
 #include "frontier/physics/physics_world.h"
@@ -9,14 +10,15 @@
 
 namespace frontier {
 
-/// Everything placed by hand: the town of Dry Creek and the wrecked mail wagon. Built once in
-/// world space from the terrain, and never changed afterwards.
+/// Everything placed by hand: the town of Dry Creek, the wrecked mail wagon and the old mine. Built
+/// once in world space from the terrain, and never changed afterwards.
 struct Settlement {
     static constexpr std::size_t kMailItems = 4;
 
     MeshData buildings;
     MeshData windows; ///< Drawn separately, because it glows after dark.
     MeshData wagon;
+    MeshData mine;
     std::vector<PlacedShape> colliders;
     std::vector<Vec3> lamps;
     std::vector<Vec3> doors; ///< On the street side, where townsfolk come and go.
@@ -27,6 +29,7 @@ struct Settlement {
     Vec3 wagonFire{0.0F};
     Vec3 wagonPosition{0.0F};
     std::array<Vec3, kMailItems> mail{}; ///< The satchel first, then the letters.
+    HighCamp camp;
     Vec3 marshal{0.0F};
     float marshalYaw{0.0F};
     Vec3 playerStart{0.0F};

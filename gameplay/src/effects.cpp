@@ -220,6 +220,20 @@ void Effects::Lightning(const Vec3& at) {
     Dust(at, {0.0F, 1.0F, 0.0F}, {0.30F, 0.26F, 0.22F}, 22, 8.0F);
 }
 
+void Effects::SnowCloud(const Vec3& at, const Vec3& velocity) {
+    constexpr Vec3 kSnow{0.46F, 0.48F, 0.51F};
+    Add({.position = at,
+         .velocity = velocity,
+         .tint = kSnow,
+         .fade = kSnow,
+         .size = random_.Range(2.2F, 4.5F),
+         .growth = random_.Range(1.5F, 3.0F),
+         .life = random_.Range(2.0F, 4.5F),
+         .weight = -0.2F,
+         .drag = 0.7F,
+         .opacity = 0.62F});
+}
+
 void Effects::Breath(const Vec3& at, const Vec3& velocity) {
     Add({.position = at,
          .velocity = velocity,

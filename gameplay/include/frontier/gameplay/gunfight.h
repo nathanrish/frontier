@@ -14,7 +14,7 @@ public:
     static constexpr int kSticks = 3;
 
     enum class Phase : std::uint8_t {
-        Quiet,   ///< Nobody is waiting at the ford.
+        Quiet,   ///< Nobody is waiting.
         Waiting, ///< The gang is in place and has not attacked.
         Fighting,
         Chasing, ///< Only the leader is left, and he is riding away.
@@ -40,7 +40,7 @@ public:
     };
 
     explicit Gunfight(std::shared_ptr<const TerrainField> field)
-        : site_(BuildAmbush(*field)), gang_(std::move(field)) {}
+        : site_(BuildAmbush(*field)), slope_(field), gang_(std::move(field)) {}
 
     /// Lightning hits the ground.
     void Strike(PhysicsWorld& physics, const Vec3& at) { wreckage_.Strike(physics, at, effects_); }
@@ -48,18 +48,23 @@ public:
     [[nodiscard]] Wreckage& Loose() noexcept { return wreckage_; }
     [[nodiscard]] const Wreckage& Loose() const noexcept { return wreckage_; }
     [[nodiscard]] const Gang& Outlaws() const noexcept { return gang_; }
-    [[nodiscard]] const AmbushSite& Site() const noexcept { return site_; }
+    [[nodiscard]] const FightSite& Site() const noexcept { return site_; }
     [[nodiscard]] const Effects& Sights() const noexcept { return effects_; }
     [[nodiscard]] const Revolver& Gun() const noexcept { return revolver_; }
     [[nodiscard]] int Sticks() const noexcept { return sticks_; }
     void GiveSticks() { sticks_ = kSticks; }
 
+    [[nodiscard]] const Avalanche& Slope() const noexcept { return slope_; }
+    /// Where the next fight will be.
+    void SetSite(FightSite site) { site_ = std::move(site); }
     /// Builds the barricade and puts the gang behind it. Also starts over after a defeat.
     [[nodiscard]] Result<void> Prepare(PhysicsWorld& physics);
-    /// The leader alone, as a prisoner.
-    [[nodiscard]] Result<void> PrepareCaptive(PhysicsWorld& physics, const Vec3& near) {
-        return gang_.SpawnCaptive(physics, near);
+    /// Nobody to fight, only those who ride along.
+    [[nodiscard]] Result<void> PrepareParty(PhysicsWorld& physics, const Gang::Party& party,
+                                            const Vec3& near) {
+        return gang_.SpawnParty(physics, party, near);
     }
+    void Join(PhysicsWorld& physics, Friend who) { gang_.Join(physics, who); }
     void SetShape(BodyShape shape) { gang_.SetShape(std::move(shape)); }
     void Attack() { gang_.Attack(); }
     void Release(PhysicsWorld& physics, bool captive) { gang_.Release(physics, captive); }
@@ -82,7 +87,8 @@ private:
     void Shoot(const Shooter& player, const Ray& look, PhysicsWorld& physics);
     void Strike(const Vec3& at, const Vec3& direction, BodyHandle body, PhysicsWorld& physics);
 
-    AmbushSite site_;
+    FightSite site_;
+    Avalanche slope_;
     Gang gang_;
     Wreckage wreckage_;
     Effects effects_;

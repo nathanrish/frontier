@@ -1,4 +1,5 @@
 add_library(frontier_gameplay STATIC
+    src/avalanche.cpp
     src/climate.cpp
     src/collision.cpp
     src/creatures.cpp
@@ -6,9 +7,11 @@ add_library(frontier_gameplay STATIC
     src/figure.cpp
     src/fly_camera.cpp
     src/game.cpp
+    src/game_hunt.cpp
     src/gang.cpp
     src/gunfight.cpp
     src/gunplay.cpp
+    src/high_camp.cpp
     src/horse.cpp
     src/models.cpp
     src/person.cpp

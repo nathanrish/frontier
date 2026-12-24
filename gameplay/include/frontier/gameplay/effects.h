@@ -23,6 +23,8 @@ public:
     void Fuse(const Vec3& at);
     /// A bolt from the clouds, and what it throws up.
     void Lightning(const Vec3& at);
+    /// A billow of loose snow.
+    void SnowCloud(const Vec3& at, const Vec3& velocity);
     /// Breath that shows in the cold.
     void Breath(const Vec3& at, const Vec3& velocity);
     void Shake(float amount) { shake_ = std::min(1.0F, shake_ + amount); }

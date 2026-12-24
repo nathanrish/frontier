@@ -419,6 +419,73 @@ void AddWagon(const TerrainField& field, MeshBuilder& windows, Settlement& town)
     town.crates.push_back(near(3.8F, -2.6F, 0.6F));
 }
 
+void AddFireRing(MeshBuilder& mesh, const Vec3& at) {
+    for (int i = 0; i < 9; ++i) {
+        const float a = static_cast<float>(i) / 9.0F * 2.0F * kPi;
+        Paint(mesh, kStone);
+        mesh.Blob(at + Vec3{std::cos(a) * 0.75F, 0.08F, std::sin(a) * 0.75F}, Vec3{0.2F}, 0.15F,
+                  static_cast<std::uint64_t>(i), 0);
+    }
+    for (int i = 0; i < 4; ++i) { // Logs, leaning together.
+        const float a = (static_cast<float>(i) * kPi * 0.5F) + 0.4F;
+        Paint(mesh, kDarkWood * 1.4F);
+        mesh.Limb(at + Vec3{std::cos(a) * 0.52F, 0.05F, std::sin(a) * 0.52F},
+                  at + Vec3{std::cos(a) * -0.06F, 0.36F, std::sin(a) * -0.06F}, 0.075F, 0.06F, 6);
+    }
+}
+
+/// The old mine, and the camp fires on the way up to it.
+void AddMine(const TerrainField& field, MeshBuilder& windows, Settlement& town) {
+    town.camp = BuildHighCamp(field);
+    const HighCamp& camp = town.camp;
+    MeshBuilder mesh;
+    for (const Vec3& at : camp.fires) {
+        AddFireRing(mesh, at);
+    }
+    AddFireRing(mesh, camp.fire);
+    {
+        // A hut that has seen better winters.
+        Builder b(mesh, windows, town.colliders, Pose{camp.hut, YawRotation(kPi)});
+        constexpr float kWidth = 5.6F;
+        constexpr float kDepth = 4.6F;
+        b.Solid({0.0F, 0.9F, kDepth * 0.5F}, {kWidth, 3.6F, kDepth}, kPlank * 0.8F);
+        for (const float side : {-1.0F, 1.0F}) {
+            b.Block({side * kWidth * 0.5F, 0.9F, 0.0F}, {0.22F, 3.7F, 0.22F}, kDarkWood);
+        }
+        b.Gable({0.0F, 2.7F, 0.0F}, kWidth, kDepth, 1.7F, kShingle);
+        b.Door({0.9F, 0.05F, -0.03F}, 1.0F, 2.0F);
+        b.Window({-1.4F, 1.5F, -0.04F}, 0.9F, 0.8F);
+    }
+    {
+        // The way into the hill, boarded up.
+        const Vec3 mouth = field.Ground(-1866.0F, -11.0F);
+        Builder b(mesh, windows, town.colliders, Pose{mouth, YawRotation(kPi + 0.35F)});
+        for (const float side : {-1.15F, 1.15F}) {
+            b.Solid({side, 1.2F, 0.0F}, {0.28F, 3.0F, 0.28F}, kDarkWood);
+            b.Solid({side, 1.0F, 1.5F}, {0.28F, 2.6F, 0.28F}, kDarkWood);
+        }
+        b.Solid({0.0F, 2.75F, 0.0F}, {3.1F, 0.30F, 0.34F}, kDarkWood);
+        b.Solid({0.0F, 1.1F, 1.7F}, {2.2F, 3.0F, 0.3F}, Vec3{0.020F, 0.017F, 0.015F});
+        b.Block({0.0F, 1.2F, 0.18F}, {2.5F, 0.24F, 0.06F}, kPlank);
+        b.Block({0.0F, 1.8F, 0.16F}, {2.5F, 0.22F, 0.06F}, kPlank * 1.2F);
+        for (const float side : {-1.0F, 1.0F}) {
+            Paint(mesh, kStone * 0.8F);
+            mesh.Blob({side * 2.3F, 0.7F, 1.4F}, {1.5F, 1.9F, 1.4F}, 0.25F, side > 0.0F ? 3U : 8U,
+                      1);
+        }
+        Paint(mesh, kStone * 0.8F);
+        mesh.Blob({0.0F, 2.7F, 2.4F}, {2.8F, 1.6F, 1.7F}, 0.25F, 12, 1);
+    }
+    for (const Vec3& at : {Vec3{-1869.0F, 24.0F, 1.2F}, Vec3{-1866.0F, 34.0F, 0.5F}}) { // x, z, yaw
+        Builder b(mesh, windows, town.colliders,
+                  Pose{field.Ground(at.x, at.y), YawRotation(at.z + kPi)});
+        b.Gable({0.0F, 0.0F, 0.0F}, 2.6F, 3.4F, 2.1F, kCanvas);
+        b.Block({0.0F, 0.75F, -0.37F}, {0.55F, 1.4F, 0.03F}, kDarkWood);
+        b.Collide({0.0F, 0.7F, 1.7F}, {2.6F, 1.4F, 3.4F});
+    }
+    town.mine = mesh.Take();
+}
+
 } // namespace
 
 Settlement BuildSettlement(const TerrainField& field) {
@@ -434,6 +501,7 @@ Settlement BuildSettlement(const TerrainField& field) {
     AddBarn(mesh, windows, town);
     AddTowers(mesh, windows, town);
     AddWagon(field, windows, town);
+    AddMine(field, windows, town);
     town.buildings = mesh.Take();
     town.windows = windows.Take();
 

@@ -10,7 +10,6 @@ namespace frontier {
 
 namespace {
 
-constexpr float kSight = 95.0F;
 constexpr Vec3 kChest{0.0F, 1.30F, 0.0F};
 
 Vec2 Flat(const Vec3& v) {
@@ -33,7 +32,29 @@ HumanLook OutlawLook(std::uint64_t seed) {
     return look;
 }
 
-HumanLook LeaderLook() {
+HumanLook TullyLook() {
+    HumanLook look = OutlawLook(9);
+    look.shirt = {0.055F, 0.075F, 0.060F};
+    look.hat = {0.160F, 0.110F, 0.060F};
+    look.hair = {0.330F, 0.130F, 0.045F};
+    look.dye = {0.30F, 0.42F, 0.34F};
+    look.height = 1.06F;
+    return look;
+}
+
+HumanLook RuthLook() {
+    HumanLook look = RandomLook(4);
+    look.body = Body::Homesteader;
+    look.hasSkirt = true;
+    look.hasVest = look.hasHat = false;
+    look.shirt = look.trousers = {0.130F, 0.180F, 0.260F};
+    look.hair = {0.200F, 0.180F, 0.160F};
+    look.dye = {0.46F, 0.52F, 0.62F};
+    look.height = 0.97F;
+    return look;
+}
+
+HumanLook ColeLook() {
     HumanLook look = OutlawLook(4);
     look.shirt = {0.300F, 0.040F, 0.035F};
     look.hat = {0.030F, 0.028F, 0.028F};
@@ -45,8 +66,8 @@ HumanLook LeaderLook() {
 
 } // namespace
 
-AmbushSite BuildAmbush(const TerrainField& field) {
-    AmbushSite site;
+FightSite BuildAmbush(const TerrainField& field) {
+    FightSite site;
     const float x = TerrainField::RiverCenter(TerrainField::kFordZ) - 36.0F;
     const float z = TerrainField::kFordZ;
     site.center = field.Ground(x, z);
@@ -93,23 +114,23 @@ AmbushSite BuildAmbush(const TerrainField& field) {
             const float top = foot.y + kFloor + 2.5F;
             const float bottom = ground.y - 0.2F;
             beam({ground.x, (top + bottom) * 0.5F, ground.z}, {0.18F, top - bottom, 0.18F},
-                 Quat{1.0F, 0.0F, 0.0F, 0.0F}, AmbushSite::kTower, 0.8F);
+                 Quat{1.0F, 0.0F, 0.0F, 0.0F}, FightSite::kTower, 0.8F);
         }
         beam(foot + Vec3{sx * 1.25F, kFloor + 0.85F, 0.0F}, {0.07F, 0.14F, 2.5F},
-             Quat{1.0F, 0.0F, 0.0F, 0.0F}, AmbushSite::kTower, 1.1F);
+             Quat{1.0F, 0.0F, 0.0F, 0.0F}, FightSite::kTower, 1.1F);
         beam(foot + Vec3{0.0F, kFloor + 0.85F, sx * 1.25F}, {2.5F, 0.14F, 0.07F},
-             Quat{1.0F, 0.0F, 0.0F, 0.0F}, AmbushSite::kTower, 1.1F);
+             Quat{1.0F, 0.0F, 0.0F, 0.0F}, FightSite::kTower, 1.1F);
         // Braces, which make it look built rather than balanced.
         beam(foot + Vec3{0.0F, kFloor * 0.5F, sx * 1.27F}, {0.09F, 4.4F, 0.06F},
-             glm::angleAxis(0.52F * sx, Vec3{0.0F, 0.0F, 1.0F}), AmbushSite::kTower, 0.9F);
+             glm::angleAxis(0.52F * sx, Vec3{0.0F, 0.0F, 1.0F}), FightSite::kTower, 0.9F);
     }
     for (int i = 0; i < 5; ++i) {
         const float across = (static_cast<float>(i) - 2.0F) * 0.51F;
         beam(foot + Vec3{across, kFloor, 0.0F}, {0.50F, 0.10F, 2.6F}, Quat{1.0F, 0.0F, 0.0F, 0.0F},
-             AmbushSite::kTower, 1.0F + (0.08F * static_cast<float>(i % 2)));
+             FightSite::kTower, 1.0F + (0.08F * static_cast<float>(i % 2)));
     }
     beam(foot + Vec3{0.0F, kFloor + 2.55F, 0.0F}, {3.1F, 0.10F, 3.1F},
-         glm::angleAxis(0.10F, Vec3{0.0F, 0.0F, 1.0F}), AmbushSite::kTower, 0.6F);
+         glm::angleAxis(0.10F, Vec3{0.0F, 0.0F, 1.0F}), FightSite::kTower, 0.6F);
     site.lookout = foot + Vec3{0.2F, kFloor + 0.08F, 0.0F};
 
     const auto lifted = [&](float px, float pz) {
@@ -126,10 +147,102 @@ AmbushSite BuildAmbush(const TerrainField& field) {
     return site;
 }
 
+FightSite BuildCampSite(const TerrainField& field, const HighCamp& camp, const CampCrew& crew) {
+    FightSite site;
+    site.chief = Chief::Tully;
+    site.center = camp.center;
+    const auto lifted = [&](float x, float z, float lift = 0.1F) {
+        return field.Ground(x, z) + Vec3{0.0F, lift, 0.0F};
+    };
+    const auto place = [&](ThingKind kind, const Vec3& at, float yaw, std::uint32_t structure = 0) {
+        const BodyTransform start{at, YawRotation(yaw)};
+        site.things.push_back(
+            {.kind = kind, .current = start, .previous = start, .structure = structure});
+    };
+    const auto beam = [&](const Vec3& at, const Vec3& size, std::uint32_t structure, float shade) {
+        const BodyTransform start{at};
+        site.things.push_back({.kind = ThingKind::Beam,
+                               .current = start,
+                               .previous = start,
+                               .size = size,
+                               .tint = Vec3{0.230F, 0.160F, 0.100F} * shade,
+                               .structure = structure});
+    };
+    // Barricades that look down the valley, with the slope at their shoulder.
+    std::vector<Vec2> covers{{-1840.0F, 12.0F}, {-1840.0F, 22.0F}, {-1841.0F, 32.0F}};
+    if (crew.avengers) {
+        covers.insert(covers.end(), {{-1846.0F, 3.0F}, {-1848.0F, 40.0F}});
+    }
+    for (const Vec2& at : covers) {
+        for (const float side : {-0.85F, 0.0F, 0.85F}) {
+            place(ThingKind::Crate, lifted(at.x, at.y + side, 0.43F), side * 0.1F);
+        }
+        beam(lifted(at.x, at.y, 1.02F), {0.34F, 0.18F, 2.5F}, 0, 1.0F);
+        site.gunmen.push_back(lifted(at.x - 1.25F, at.y, 0.05F));
+    }
+    for (const Vec2& at : {Vec2{-1852.5F, 24.5F}, Vec2{-1851.0F, 26.0F}, Vec2{-1845.0F, -7.0F}}) {
+        place(ThingKind::Barrel, lifted(at.x, at.y, 0.48F), at.x);
+    }
+
+    // The powder store: a shelf on legs, out in the open, where a spark can hurt nobody. Or so
+    // the miners thought.
+    constexpr std::uint32_t kStore = FightSite::kPowderStore;
+    const Vec3 foot = camp.powder;
+    constexpr float kFloor = 1.1F;
+    for (const float sx : {-1.0F, 1.0F}) {
+        for (const float sz : {-1.0F, 1.0F}) {
+            const Vec3 ground = field.Ground(foot.x + (sx * 1.35F), foot.z + (sz * 1.35F));
+            const float top = foot.y + kFloor + 1.95F;
+            const float bottom = std::min(ground.y, foot.y) - 0.3F;
+            beam({ground.x, (top + bottom) * 0.5F, ground.z}, {0.16F, top - bottom, 0.16F}, kStore,
+                 0.8F);
+        }
+    }
+    for (int i = 0; i < 6; ++i) {
+        const float across = (static_cast<float>(i) - 2.5F) * 0.50F;
+        beam(foot + Vec3{across, kFloor, 0.0F}, {0.48F, 0.10F, 3.0F}, kStore,
+             1.0F + (0.08F * static_cast<float>(i % 2)));
+    }
+    beam(foot + Vec3{0.0F, kFloor + 2.0F, 0.0F}, {3.4F, 0.10F, 3.4F}, kStore, 0.6F);
+    for (const Vec2& at : {Vec2{-0.8F, -0.7F}, Vec2{0.0F, -0.8F}, Vec2{0.8F, -0.6F},
+                           Vec2{-0.7F, 0.3F}, Vec2{0.5F, 0.4F}}) {
+        place(ThingKind::Powder, foot + Vec3{at.x, kFloor + 0.51F, at.y}, at.x, kStore);
+    }
+    const Vec2 downhill = glm::normalize(Vec2{-54.0F, -78.0F});
+    site.slope = SnowSlope{.top = {-1796.0F, 100.0F},
+                           .direction = downhill,
+                           .length = 118.0F,
+                           .halfWidth = 17.0F,
+                           .weakest = foot + Vec3{0.0F, 1.0F, 0.0F},
+                           .reach = 28.0F,
+                           .lowest = camp.center.y + 6.0F};
+
+    if (crew.horses) {
+        site.riders = {lifted(-1868.0F, 4.0F)};
+    }
+    site.leader = lifted(-1862.0F, 16.0F);
+    // Back down the trail, past whoever came up it.
+    for (const Vec2& at : {Vec2{-1820.0F, 14.0F}, Vec2{-1764.0F, 12.0F}, Vec2{-1716.0F, -24.0F},
+                           Vec2{-1680.0F, -72.0F}, Vec2{-1674.0F, -168.0F}, Vec2{-1602.0F, -246.0F},
+                           Vec2{-1506.0F, -258.0F}}) {
+        site.escape.push_back(field.Ground(at.x, at.y));
+    }
+    site.ruth = camp.sister;
+    if (crew.cole) {
+        site.cole = camp.brother;
+    }
+    return site;
+}
+
 Result<Gang::Outlaw*> Gang::Add(PhysicsWorld& physics, Role role, const Vec3& at, bool mounted) {
     Outlaw outlaw;
     outlaw.role = role;
-    outlaw.look = role == Role::Leader ? LeaderLook() : OutlawLook(outlaws_.size() + 20U);
+    switch (role) {
+    case Role::Leader: outlaw.look = chief_ == Chief::Cole ? ColeLook() : TullyLook(); break;
+    case Role::Cole: outlaw.look = ColeLook(); break;
+    case Role::Ruth: outlaw.look = RuthLook(); break;
+    default: outlaw.look = OutlawLook(outlaws_.size() + 20U); break;
+    }
     outlaw.coat = std::array{Vec3{0.050F, 0.042F, 0.040F}, Vec3{0.330F, 0.300F, 0.270F},
                              Vec3{0.260F, 0.120F, 0.050F}}[outlaws_.size() % 3U];
     outlaw.mounted = mounted;
@@ -153,8 +266,9 @@ Result<Gang::Outlaw*> Gang::Add(PhysicsWorld& physics, Role role, const Vec3& at
     return &outlaws_.back();
 }
 
-Result<void> Gang::Spawn(PhysicsWorld& physics, const AmbushSite& site) {
+Result<void> Gang::Spawn(PhysicsWorld& physics, const FightSite& site) {
     Clear(physics);
+    chief_ = site.chief;
     escape_ = site.escape;
     const auto add = [&](Role role, const Vec3& at, bool mounted) -> Result<void> {
         const auto added = Add(physics, role, at, mounted);
@@ -168,25 +282,54 @@ Result<void> Gang::Spawn(PhysicsWorld& physics, const AmbushSite& site) {
             return done;
         }
     }
-    if (auto done = add(Role::Lookout, site.lookout, false); !done) {
-        return done;
+    if (site.lookout) {
+        if (auto done = add(Role::Lookout, *site.lookout, false); !done) {
+            return done;
+        }
     }
     for (const Vec3& at : site.riders) {
         if (auto done = add(Role::Rider, at, true); !done) {
             return done;
         }
     }
+    for (const auto& [role, at] : {std::pair{Role::Ruth, site.ruth}, {Role::Cole, site.cole}}) {
+        if (!at) {
+            continue;
+        }
+        const auto added = Add(physics, role, *at, true);
+        if (!added) {
+            return std::unexpected(added.error());
+        }
+        Outlaw& person = **added;
+        person.mood = Mood::Idle;
+        if (role == Role::Ruth) { // Her horse stands beside her.
+            person.mounted = false;
+            person.horse->Teleport(
+                physics, {field_->Ground(at->x + 2.6F, at->z + 0.8F) + Vec3{0.0F, 0.1F, 0.0F},
+                          std::numbers::pi_v<float>});
+        }
+    }
     return {};
 }
 
-Result<void> Gang::SpawnCaptive(PhysicsWorld& physics, const Vec3& near) {
+Result<void> Gang::SpawnParty(PhysicsWorld& physics, const Party& party, const Vec3& near) {
     Clear(physics);
-    const Vec3 at = field_->Ground(near.x + 5.0F, near.z + 3.0F) + Vec3{0.0F, 0.1F, 0.0F};
-    const auto added = Add(physics, Role::Leader, at, true);
-    if (!added) {
-        return std::unexpected(added.error());
+    chief_ = party.captive.value_or(Chief::Cole);
+    float aside = 3.0F;
+    for (const auto& [role, comes] : {std::pair{Role::Leader, party.captive.has_value()},
+                                      {Role::Ruth, party.ruth},
+                                      {Role::Cole, party.cole}}) {
+        if (!comes) {
+            continue;
+        }
+        const Vec3 at = field_->Ground(near.x + 5.0F, near.z + aside) + Vec3{0.0F, 0.1F, 0.0F};
+        aside -= 3.0F;
+        const auto added = Add(physics, role, at, true);
+        if (!added) {
+            return std::unexpected(added.error());
+        }
+        (*added)->mood = Mood::Captive;
     }
-    (*added)->mood = Mood::Captive;
     return {};
 }
 
@@ -216,6 +359,28 @@ void Gang::Attack() {
     }
 }
 
+std::optional<Vec3> Gang::Waiting(Friend who) const {
+    const Role role = who == Friend::Ruth ? Role::Ruth : Role::Cole;
+    const auto found = std::ranges::find(outlaws_, role, &Outlaw::role);
+    return found == outlaws_.end() || found->mood != Mood::Idle ? std::nullopt
+                                                                : std::optional(PositionOf(*found));
+}
+
+void Gang::Join(PhysicsWorld& physics, Friend who) {
+    const Role role = who == Friend::Ruth ? Role::Ruth : Role::Cole;
+    const auto found = std::ranges::find(outlaws_, role, &Outlaw::role);
+    if (found == outlaws_.end() || found->mood != Mood::Idle) {
+        return;
+    }
+    found->mood = Mood::Captive;
+    if (!found->mounted) {
+        found->riseFrom = LimbsOf(*found, 1.0F, 0.0F);
+        found->rise = 0.0F;
+        found->horse->Teleport(physics, found->walker->Current());
+        found->mounted = true;
+    }
+}
+
 Vec3 Gang::PositionOf(const Outlaw& outlaw) {
     if (outlaw.body) {
         return outlaw.body->Position();
@@ -242,7 +407,7 @@ HumanMotion Gang::MotionOf(const Outlaw& outlaw, float alpha, float seconds) {
                        .crouch = outlaw.crouch,
                        .flinch = outlaw.flinch,
                        .surrender = kneeling ? 1.0F : 0.0F,
-                       .armed = outlaw.mood < Mood::Down};
+                       .armed = outlaw.mood < Mood::Down || outlaw.aim > 0.0F};
     if (!outlaw.mounted) {
         motion.phase = outlaw.walker->PhaseAt(alpha);
         motion.stride = outlaw.walker->Stride();
@@ -407,7 +572,8 @@ void Gang::StepFighter(Outlaw& outlaw, const Target& target, PhysicsWorld& physi
     const Vec3 offset = target.chest - eye;
     const float distance = glm::length(offset);
     const float bearing = YawOf(Flat(offset));
-    const bool engaged = outlaw.mood == Mood::Fighting && target.standing && distance < kSight;
+    const bool engaged =
+        outlaw.mood == Mood::Fighting && target.standing && distance < target.sight;
     outlaw.aimPitch = std::atan2(offset.y, glm::length(Flat(offset)));
     const float turned = std::remainder(bearing - self.yaw, 2.0F * std::numbers::pi_v<float>);
     outlaw.aimYaw = outlaw.mounted ? std::clamp(turned, -2.0F, 2.0F) : 0.0F;
@@ -440,7 +606,7 @@ void Gang::StepFighter(Outlaw& outlaw, const Target& target, PhysicsWorld& physi
         Approach(outlaw.crouch, hides && fights && !outlaw.peeking ? 1.0F : 0.0F, 4.0F * seconds);
     if (!outlaw.mounted) {
         MoveIntent intent;
-        intent.facing = bearing;
+        intent.facing = outlaw.mood == Mood::Waiting && target.hidden ? self.yaw : bearing;
         outlaw.walker->Step(physics, intent, {}, seconds);
     }
 }
@@ -451,7 +617,9 @@ void Gang::StepRide(Outlaw& outlaw, const Target& target, PhysicsWorld& physics,
     const float distance = glm::length(toTarget);
     Vec2 goal{0.0F};
     float pace = 0.0F; ///< Share of a full gallop.
-    if (!outlaw.mounted) {
+    if (outlaw.mood == Mood::Idle) {
+        // Waits.
+    } else if (!outlaw.mounted) {
         // Riderless: away from the noise, then stand.
         goal = -toTarget;
         pace = distance < 70.0F ? 0.75F : 0.0F;
@@ -503,6 +671,53 @@ void Gang::StepRide(Outlaw& outlaw, const Target& target, PhysicsWorld& physics,
     outlaw.horse->Step(physics, intent, obstacles, seconds);
 }
 
+void Gang::StepFriend(Outlaw& outlaw, PhysicsWorld& physics, float seconds) {
+    constexpr float kReach = 60.0F;
+    const Motion self = outlaw.horse->Current();
+    const Vec3 eye = self.position + kChest + Vec3{0.0F, 0.85F, 0.0F};
+    std::optional<std::size_t> nearest;
+    Vec3 goal{0.0F};
+    for (std::size_t i = 0; i < outlaws_.size(); ++i) {
+        const Outlaw& other = outlaws_[i];
+        if (other.mood != Mood::Fighting || other.crouch > 0.6F) {
+            continue;
+        }
+        const Vec3 chest =
+            LimbsOf(other, 1.0F, 0.0F)[static_cast<std::size_t>(HumanLimb::Chest)].position;
+        if (glm::distance(chest, eye) < (nearest ? glm::distance(goal, eye) : kReach)) {
+            nearest = i;
+            goal = chest;
+        }
+    }
+    outlaw.timer -= seconds;
+    outlaw.aim = Approach(outlaw.aim, nearest ? 1.0F : 0.0F, 3.0F * seconds);
+    if (!nearest) {
+        return;
+    }
+    const Vec3 offset = goal - eye;
+    const float turned =
+        std::remainder(YawOf(Flat(offset)) - self.yaw, 2.0F * std::numbers::pi_v<float>);
+    outlaw.aimYaw = std::clamp(turned, -2.0F, 2.0F);
+    outlaw.aimPitch = std::atan2(offset.y, glm::length(Flat(offset)));
+    if (outlaw.timer > 0.0F || outlaw.aim < 0.9F || std::abs(turned) > 2.0F) {
+        return;
+    }
+    outlaw.timer = random_.Range(1.6F, 3.2F);
+    outlaw.recoil = 1.0F;
+    const Vec3 muzzle = shape_.muzzle(DrawnOf(outlaw, 1.0F, 0.0F));
+    GangShot shot{
+        .muzzle = muzzle, .end = goal, .direction = glm::normalize(goal - muzzle), .hit = false};
+    if (const auto wall =
+            physics.CastRay(muzzle, shot.direction, glm::distance(goal, muzzle) - 0.3F)) {
+        shot.end = wall->position;
+        shot.body = wall->body;
+    } else if (random_.Unit() < 0.45F) {
+        Shoot({*nearest, false, {.limb = static_cast<std::size_t>(HumanLimb::Chest)}},
+              shot.direction, physics);
+    }
+    shots_.push_back(shot);
+}
+
 void Gang::StepDown(Outlaw& outlaw, PhysicsWorld& physics, float seconds) {
     if (!outlaw.body) {
         return;
@@ -545,7 +760,7 @@ void Gang::Step(const Target& target, const Wreckage& wreckage, PhysicsWorld& ph
             outlaw.health = 80.0F; // Two good hits, or one very good one.
         }
         if (outlaw.role == Role::Lookout && outlaw.mood <= Mood::Fighting &&
-            ready(outlaw.walker->Current().position) && !wreckage.Stands(AmbushSite::kTower)) {
+            ready(outlaw.walker->Current().position) && !wreckage.Stands(FightSite::kTower)) {
             outlaw.health = 0.0F;
             Drop(outlaw, {random_.Range(-1.5F, 1.5F), 1.0F, random_.Range(-1.5F, 1.5F)}, physics);
             continue;
@@ -554,6 +769,10 @@ void Gang::Step(const Target& target, const Wreckage& wreckage, PhysicsWorld& ph
             outlaw.walker->Hold();
         } else if (outlaw.mood <= Mood::Fighting) {
             StepFighter(outlaw, target, physics, seconds);
+        } else if (outlaw.role == Role::Cole && outlaw.mounted) {
+            if (ready(outlaw.horse->Current().position)) {
+                StepFriend(outlaw, physics, seconds);
+            }
         } else {
             outlaw.aim = Approach(outlaw.aim, 0.0F, 4.0F * seconds);
             if (!outlaw.mounted) {
@@ -586,8 +805,8 @@ std::optional<Gang::Hit> Gang::Trace(const Ray& ray, float slack) const {
     };
     for (std::size_t i = 0; i < outlaws_.size(); ++i) {
         const Outlaw& outlaw = outlaws_[i];
-        if (outlaw.mood == Mood::Captive || outlaw.mood == Mood::Leaving) {
-            continue; // That is settled.
+        if (Settled(outlaw)) {
+            continue;
         }
         consider(i, false,
                  HitHuman(LimbsOf(outlaw, 1.0F, 0.0F), ray, forgiving(PositionOf(outlaw))));
@@ -659,7 +878,7 @@ void Gang::Shoot(const Hit& hit, const Vec3& direction, PhysicsWorld& physics) {
 
 void Gang::Blast(const Explosion& explosion, PhysicsWorld& physics) {
     for (Outlaw& outlaw : outlaws_) {
-        if (outlaw.mood == Mood::Captive || outlaw.mood == Mood::Leaving) {
+        if (Settled(outlaw)) {
             continue;
         }
         const auto thrown = [&](const Vec3& at) {
@@ -688,6 +907,25 @@ void Gang::Blast(const Explosion& explosion, PhysicsWorld& physics) {
     }
 }
 
+void Gang::Sweep(const std::function<Vec3(const Vec3&)>& push, PhysicsWorld& physics) {
+    for (Outlaw& outlaw : outlaws_) {
+        if (Settled(outlaw) || outlaw.mood == Mood::Beaten) {
+            continue;
+        }
+        if (outlaw.horse && !outlaw.horseBody) {
+            const Vec3 carried = push(outlaw.horse->Current().position);
+            if (glm::length(carried) > 0.0F) {
+                DropHorse(outlaw, carried, physics);
+            }
+        }
+        const Vec3 carried = push(PositionOf(outlaw));
+        if (glm::length(carried) > 0.0F && !outlaw.body) {
+            outlaw.health = 0.0F;
+            Drop(outlaw, carried, physics);
+        }
+    }
+}
+
 void Gang::Trample(const Vec3& position, const Vec3& velocity, PhysicsWorld& physics) {
     if (glm::length(velocity) < 6.0F) {
         return;
@@ -709,10 +947,11 @@ std::size_t Gang::Standing() const {
         outlaws_, [](const Outlaw& outlaw) { return outlaw.mood < Mood::Down; }));
 }
 
-std::optional<Vec3> Gang::Nearest(const Vec3& from) const {
+std::optional<Vec3> Gang::Nearest(const Vec3& from, bool withLeader) const {
     std::optional<Vec3> nearest;
     for (const Outlaw& outlaw : outlaws_) {
-        if (outlaw.mood >= Mood::Down || outlaw.crouch > 0.6F) {
+        if (outlaw.mood >= Mood::Down || outlaw.crouch > 0.6F ||
+            (outlaw.role == Role::Leader && !withLeader)) {
             continue;
         }
         const Vec3 chest =

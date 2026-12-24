@@ -379,47 +379,40 @@ TEST(Saving, CarriesOnWhereThePlayerLeftOff) {
 /// Someone with a steady hand, riding home with the mail.
 class Gunslinger : public Session {
 public:
+    explicit Gunslinger(RuntimeConfig config = MakeConfig()) : Session(std::move(config)) {}
     bool Begin() {
         SaveData data{.hour = 10.0, .stage = 3, .mail = 15, .mounted = true};
         data.player = data.horse = {field.Ground(345.0F, 30.0F) + Vec3{0.0F, 0.2F, 0.0F},
                                     YawOf({-1.0F, 0.0F})};
         return game.Restore(Encode(data)).has_value() && Settle();
     }
-    /// Aims at the nearest outlaw who can still fight, and shoots when on target.
+    /// Turns towards a place, and shoots when on target.
+    void Aim(const Vec3& at) {
+        input.secondaryDown = true;
+        const Vec3 to = glm::normalize(at - scene.camera.position);
+        const float turn = std::remainder(YawOf({to.x, to.z}) - scene.camera.yaw,
+                                          2.0F * std::numbers::pi_v<float>);
+        const float lift = std::asin(to.y) - scene.camera.pitch;
+        const float slower = Flag("aiming") ? 0.6F : 1.0F;
+        input.pointerDeltaX = -turn / (kLookRadiansPerPixel * slower);
+        input.pointerDeltaY = -lift / (kLookRadiansPerPixel * slower);
+        input.clicked = std::abs(turn) + std::abs(lift) < 0.012F;
+    }
+    /// Shoots at the nearest outlaw who can still fight.
     void Fight() {
-        std::vector<HumanDraw> people;
-        std::vector<HorseDraw> horses;
-        game.Fight().Outlaws().Draw(people, horses, 1.0F, 0.0F);
-        const Vec3 eye = scene.camera.position;
-        std::optional<Vec3> best;
-        for (const HumanDraw& person : people) {
-            if (person.limbs || !person.motion.armed || person.motion.crouch > 0.6F) {
-                continue;
-            }
-            const Vec3 chest = PoseHuman(person.root, person.look, person.motion)[2].position;
-            if (!best || glm::distance(chest, eye) < glm::distance(*best, eye)) {
-                best = chest;
-            }
-        }
-        input.secondaryDown = best.has_value();
-        if (best) {
-            const Vec3 to = glm::normalize(*best - eye);
-            const float turn = std::remainder(YawOf({to.x, to.z}) - scene.camera.yaw,
-                                              2.0F * std::numbers::pi_v<float>);
-            const float lift = std::asin(to.y) - scene.camera.pitch;
-            input.pointerDeltaX = -turn / kLookRadiansPerPixel;
-            input.pointerDeltaY = -lift / kLookRadiansPerPixel;
-            input.pointerDeltaX /= Flag("aiming") ? 0.6F : 1.0F;
-            input.pointerDeltaY /= Flag("aiming") ? 0.6F : 1.0F;
-            input.clicked = std::abs(turn) + std::abs(lift) < 0.012F;
+        input.secondaryDown = false;
+        // The leader stays in the saddle until the others are down.
+        const bool chase = Value("stage") == 6.0 || Value("stage") == 12.0;
+        if (const auto nearest = game.Fight().Outlaws().Nearest(scene.camera.position, chase)) {
+            Aim(*nearest);
         }
         Frame();
     }
     bool FightUntil(double stage, int seconds) {
         for (int i = 0; i < seconds * 60 && Value("stage") != stage; ++i) {
             // Only a chase needs riding.
-            input.Set(Key::W, Value("stage") == 6.0);
-            input.Set(Key::Shift, Value("stage") == 6.0);
+            input.Set(Key::W, Value("stage") == 6.0 || Value("stage") == 12.0);
+            input.Set(Key::Shift, Value("stage") == 6.0 || Value("stage") == 12.0);
             Fight();
         }
         input.ReleaseAll();
@@ -498,6 +491,217 @@ TEST(Ambush, StartsOverWhenThePlayerFalls) {
     EXPECT_NEAR(rider.Value("x"), x, 3.0);
 }
 
+/// Someone on the way into the mountains, with the weather as the story wants it.
+class Tracker : public Gunslinger {
+public:
+    explicit Tracker(RuntimeConfig config = MakeStormy()) : Gunslinger(std::move(config)) {}
+    static RuntimeConfig MakeStormy() {
+        RuntimeConfig config = MakeConfig();
+        config.weather = "auto";
+        return config;
+    }
+    bool Start(Quest::Stage stage, Quest::Fate cole, const Vec2& at, bool mounted,
+               std::uint32_t letters = 0, Quest::Fate tully = Quest::Fate::Open) {
+        SaveData data{.hour = 11.0,
+                      .stage = static_cast<std::uint32_t>(stage),
+                      .mail = 15,
+                      .fate = static_cast<std::uint32_t>(cole),
+                      .letters = letters,
+                      .tully = static_cast<std::uint32_t>(tully),
+                      .mounted = mounted};
+        data.player = {field.Ground(at.x, at.y) + Vec3{0.0F, 0.2F, 0.0F}, YawOf({-1.0F, 0.0F})};
+        data.horse = data.player;
+        data.horse.position.x += mounted ? 0.0F : 2.5F;
+        return game.Restore(Encode(data)).has_value() && Settle();
+    }
+    bool GoTo(const Vec2& at, double reach, double seconds) {
+        input.Set(Key::W, true);
+        const bool arrived = RunUntil(seconds, [&] {
+            Face(at.x, at.y);
+            return DistanceTo(at.x, at.y) < reach;
+        });
+        input.Set(Key::W, false);
+        return arrived;
+    }
+    void Listen() {
+        for (int i = 0; i < 30 && (i == 0 || Raw("prompt") == "\"Continue"); ++i) {
+            Tap(Key::E);
+        }
+    }
+};
+
+TEST(Hunt, TheTracksLeadFromTheMarshalToTheMine) {
+    Tracker rider;
+    const Settlement& town = rider.game.Town();
+    ASSERT_TRUE(rider.Start(Quest::Stage::Done, Quest::Fate::Open, {town.marshal.x, -9.4F}, false));
+    rider.Run(0.3);
+    rider.Listen();
+    ASSERT_EQ(rider.Value("stage"), 8.0) << rider.game.StatusJson();
+
+    ASSERT_TRUE(rider.Start(Quest::Stage::RideWest, Quest::Fate::Open,
+                            {town.camp.trailhead.x + 45.0F, town.camp.trailhead.z - 25.0F}, true));
+    ASSERT_TRUE(rider.GoTo({town.camp.trailhead.x, town.camp.trailhead.z}, 8.0, 30.0));
+    ASSERT_EQ(rider.Value("stage"), 9.0);
+    EXPECT_GT(rider.Value("tracks"), 0.9);
+    EXPECT_TRUE(rider.Raw("markerBearing").empty()); // The tracks have to do.
+
+    double worst = 0.0;
+    for (std::size_t leg = 0; leg < HighCamp::kLetters; ++leg) {
+        rider.input.Set(Key::Shift, true);
+        for (const Vec2& point : TrailLeg(leg)) {
+            ASSERT_TRUE(rider.GoTo(point, 7.0, 45.0)) << leg << " " << rider.game.StatusJson();
+            worst = std::max(worst, rider.Value("strain"));
+        }
+        rider.input.Set(Key::Shift, false);
+        rider.Run(1.5);
+        rider.Tap(Key::E);
+        ASSERT_FALSE(rider.Flag("mounted")) << rider.game.StatusJson();
+        const Vec3 fire = town.camp.fires.at(leg);
+        ASSERT_TRUE(rider.GoTo({fire.x, fire.z}, 1.6, 12.0)) << rider.game.StatusJson();
+        ASSERT_EQ(rider.Raw("prompt"), "\"Light the fire");
+        rider.Tap(Key::E);
+        if (leg == 1) { // It drives the cold out.
+            const double cold = rider.Value("strain");
+            rider.Run(6.0);
+            EXPECT_LT(rider.Value("strain"), std::max(0.05, cold * 0.7));
+        }
+        const Vec3 letter = town.camp.letters.at(leg);
+        ASSERT_TRUE(rider.GoTo({letter.x, letter.z}, 1.5, 12.0)) << rider.game.StatusJson();
+        ASSERT_EQ(rider.Raw("prompt"), "\"Pick up");
+        rider.Tap(Key::E);
+        EXPECT_EQ(rider.Value("letters"), static_cast<double>(leg + 1));
+        if (leg == 0) {
+            EXPECT_EQ(rider.Raw("weather"), "\"blizzard");
+            // Whoever waits too long has to do without them.
+            ASSERT_TRUE(rider.RunUntil(150.0, [&] { return rider.Value("tracks") <= 0.0; }));
+            rider.Run(0.5);
+            EXPECT_FALSE(rider.Raw("markerBearing").empty());
+        }
+        rider.Tap(Key::H);
+        ASSERT_TRUE(rider.RunUntil(20.0, [&] { return rider.Raw("prompt") == "\"Mount"; }));
+        rider.Tap(Key::E);
+    }
+    EXPECT_GT(worst, 0.05);
+    ASSERT_EQ(rider.Value("stage"), 10.0);
+    for (const Vec2& point : TrailLeg(3)) {
+        ASSERT_TRUE(rider.GoTo(point, 7.0, 45.0)) << rider.game.StatusJson();
+        if (rider.Value("stage") == 11.0) {
+            break;
+        }
+    }
+    EXPECT_EQ(rider.Value("stage"), 11.0);
+    EXPECT_FALSE(rider.Flag("noticed")); // Not from here, in this.
+    const auto saved = Decode(rider.game.Save());
+    ASSERT_TRUE(saved.has_value());
+    EXPECT_EQ(saved->stage, 10U);
+}
+
+TEST(Hunt, TheStormHidesWhoeverComesOnFoot) {
+    const auto noticed = [](const char* weather) {
+        RuntimeConfig config = Session::MakeConfig();
+        config.weather = weather;
+        Tracker rider(config);
+        EXPECT_TRUE(
+            rider.Start(Quest::Stage::HighCamp, Quest::Fate::Open, {-1772.0F, 14.0F}, false, 3));
+        rider.RunUntil(5.0, [&] { return rider.Value("stage") == 11.0; });
+        rider.RunUntil(60.0, [&] {
+            rider.Face(-1840.0F, 14.0F);
+            rider.input.Set(Key::W, true);
+            return rider.Flag("noticed");
+        });
+        return rider.DistanceTo(-1841.0F, 12.0F);
+    };
+    const double storm = noticed("blizzard");
+    const double clear = noticed("clear");
+    EXPECT_LT(storm, 24.0);
+    EXPECT_GT(clear, 40.0);
+}
+
+TEST(Hunt, TheCampCanBeTakenAndRuthBroughtHome) {
+    Tracker rider;
+    ASSERT_TRUE(
+        rider.Start(Quest::Stage::HighCamp, Quest::Fate::Released, {-1772.0F, 14.0F}, true, 3));
+    ASSERT_TRUE(rider.RunUntil(10.0, [&] { return rider.Value("stage") == 11.0; }))
+        << rider.game.StatusJson();
+    EXPECT_EQ(rider.Value("outlaws"), 4.0);
+    ASSERT_TRUE(rider.GoTo({-1812.0F, 20.0F}, 4.0, 30.0)) << rider.game.StatusJson();
+    ASSERT_TRUE(rider.FightUntil(12.0, 240)) << rider.game.StatusJson();
+    ASSERT_TRUE(rider.FightUntil(13.0, 240)) << rider.game.StatusJson();
+    const auto near = [&] {
+        const Vec3 tully = rider.game.Fight().Outlaws().LeaderPosition();
+        rider.Face(tully.x, tully.z);
+        rider.input.Set(Key::W, true);
+        return rider.Raw("choice") == "\"Leave him to the storm";
+    };
+    ASSERT_TRUE(rider.RunUntil(60.0, near)) << rider.game.StatusJson();
+    rider.input.ReleaseAll();
+    rider.Tap(Key::E);
+    EXPECT_EQ(rider.Value("stage"), 14.0);
+    EXPECT_EQ(rider.Value("tully"), 1.0);
+
+    // Everyone comes along, also after a break.
+    const auto kept = Decode(rider.game.Save());
+    ASSERT_TRUE(kept.has_value());
+    const Settlement& town = rider.game.Town();
+    ASSERT_TRUE(rider.Start(Quest::Stage::Descent, Quest::Fate::Released, {town.marshal.x, -9.4F},
+                            false, 3, Quest::Fate::Captured));
+    rider.Run(1.0);
+    std::vector<HumanDraw> people;
+    std::vector<HorseDraw> horses;
+    rider.game.Fight().Outlaws().Draw(people, horses, 1.0F, 0.0F);
+    EXPECT_EQ(people.size(), 3U);
+    rider.Listen();
+    EXPECT_EQ(rider.Value("stage"), 15.0) << rider.game.StatusJson();
+}
+
+TEST(Hunt, ABlastOnTheSlopeBuriesTheCamp) {
+    Tracker rider;
+    ASSERT_TRUE(
+        rider.Start(Quest::Stage::HighCamp, Quest::Fate::Killed, {-1772.0F, 14.0F}, false, 3));
+    ASSERT_TRUE(rider.RunUntil(10.0, [&] { return rider.Value("stage") == 11.0; }));
+    EXPECT_EQ(rider.Value("outlaws"), 7.0);
+    // One good shot at the kegs, from as far off as the storm allows.
+    ASSERT_TRUE(rider.GoTo({-1801.0F, 40.0F}, 2.0, 60.0)) << rider.game.StatusJson();
+    const Vec3 store = rider.game.Town().camp.powder + Vec3{0.0F, 1.6F, 0.0F};
+    ASSERT_TRUE(rider.RunUntil(20.0, [&] {
+        rider.Aim(store);
+        return rider.Flag("slid");
+    })) << rider.game.StatusJson();
+    rider.input.ReleaseAll();
+    rider.Run(12.0);
+    EXPECT_LE(rider.Value("outlaws"), 2.0) << rider.game.StatusJson();
+    EXPECT_GT(rider.Value("health"), 0.0);
+}
+
+TEST(Saving, KeepsTheSecondStory) {
+    const Settlement town = BuildSettlement(TerrainField{});
+    Quest quest(town);
+    EXPECT_TRUE(quest.Restore(4, 15, 2)); // Finished before there was a second one.
+    quest.FinishTalk();
+    EXPECT_EQ(quest.GetStage(), Quest::Stage::RideWest);
+    quest.Step(town.camp.trailhead);
+    quest.TakeLetter(1); // Missed the first one.
+    EXPECT_EQ(quest.Letters(), 2U);
+    quest.TakeLetter(0);
+    EXPECT_EQ(quest.Letters(), 2U);
+    quest.ReachCamp();
+    quest.StormCamp();
+    EXPECT_EQ(quest.SavedStage(), Quest::Stage::HighCamp);
+    EXPECT_TRUE(quest.Restore(9, 15, 0, 2, 0));
+    EXPECT_FALSE(quest.Restore(9, 15, 0, 3, 0));
+    EXPECT_FALSE(quest.Restore(8, 15, 0, 1, 0));
+    EXPECT_FALSE(quest.Restore(11, 15, 0, 3, 0)); // In the middle of a fight.
+    EXPECT_FALSE(quest.Restore(14, 15, 0, 3, 0)); // Nobody has decided about Tully.
+    EXPECT_FALSE(quest.Restore(10, 15, 0, 3, 1));
+    EXPECT_TRUE(quest.Restore(15, 15, 3, 3, 2));
+    for (std::uint32_t cole = 0; cole <= 3; ++cole) {
+        for (std::uint32_t tully = 1; tully <= 3; ++tully) {
+            ASSERT_TRUE(quest.Restore(14, 15, cole, 3, tully));
+            EXPECT_GE(quest.MarshalLines().size(), 5U);
+        }
+    }
+}
+
 TEST(Saving, RejectsDamagedText) {
     const SaveData data{.day = 6,
                         .hour = 13.25,
@@ -521,20 +725,24 @@ TEST(Saving, RejectsDamagedText) {
         return text;
     };
     EXPECT_FALSE(Decode("").has_value());
-    EXPECT_FALSE(Decode("frontier-save 3").has_value());
+    EXPECT_FALSE(Decode("frontier-save 4").has_value());
     // Saves from before the ambush still work.
-    std::string first = damaged("frontier-save 3", "frontier-save 1");
+    std::string first = damaged("frontier-save 4", "frontier-save 1");
     first.erase(first.find("fate="));
     EXPECT_TRUE(Decode(first).has_value());
     // And those from before the weather had days.
-    std::string second = damaged("frontier-save 3", "frontier-save 2");
+    std::string third = damaged("frontier-save 4", "frontier-save 3");
+    third.erase(third.find("letters="));
+    EXPECT_TRUE(Decode(third).has_value());
+    std::string second = damaged("frontier-save 4", "frontier-save 2");
     second.erase(second.find("day="));
     EXPECT_TRUE(Decode(second).has_value());
-    EXPECT_FALSE(Decode(damaged("frontier-save 3", "frontier-save 1")).has_value());
-    EXPECT_FALSE(Decode(damaged("frontier-save 3", "frontier-save 2")).has_value());
+    EXPECT_FALSE(Decode(damaged("frontier-save 4", "frontier-save 1")).has_value());
+    EXPECT_FALSE(Decode(damaged("frontier-save 4", "frontier-save 2")).has_value());
     EXPECT_FALSE(Decode(damaged("weather=2", "weather=8")).has_value());
     EXPECT_FALSE(Decode(damaged("day=6", "day=-1")).has_value());
     EXPECT_EQ(back->day, 6U);
+    EXPECT_FALSE(Decode(damaged("letters=0", "letters=4")).has_value());
     EXPECT_FALSE(Decode(damaged("fate=0", "fate=4")).has_value());
     EXPECT_FALSE(Decode(good.substr(0, good.size() / 2)).has_value());
     EXPECT_FALSE(Decode(good + "\nextra=1").has_value());

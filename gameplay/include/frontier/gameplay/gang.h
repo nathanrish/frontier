@@ -1,8 +1,10 @@
 #pragma once
 
+#include "frontier/gameplay/avalanche.h"
 #include "frontier/gameplay/effects.h"
 #include "frontier/gameplay/figure.h"
 #include "frontier/gameplay/gunplay.h"
+#include "frontier/gameplay/high_camp.h"
 #include "frontier/gameplay/player.h"
 #include "frontier/gameplay/tumble.h"
 #include "frontier/gameplay/wreckage.h"
@@ -15,20 +17,41 @@
 
 namespace frontier {
 
-/// The ground prepared for the ambush: a barricade across the road at the ford, a lookout tower,
-/// and where everyone waits.
-struct AmbushSite {
+/// Who leads the gang: Silas Cole at the ford, Boone Tully at the mine.
+enum class Chief : std::uint8_t { Cole, Tully };
+/// Those on the player's side.
+enum class Friend : std::uint8_t { Ruth, Cole };
+
+/// The ground prepared for a fight: what is built there, and where everyone waits.
+struct FightSite {
     static constexpr std::uint32_t kTower = 1;
+    static constexpr std::uint32_t kPowderStore = 2;
+
+    Chief chief{Chief::Cole};
 
     std::vector<Thing> things;
     std::vector<Vec3> gunmen;
-    Vec3 lookout{0.0F};
+    std::optional<Vec3> lookout; ///< On the tower.
     std::vector<Vec3> riders;
     Vec3 leader{0.0F};
     std::vector<Vec3> escape; ///< The way the leader runs.
     Vec3 center{0.0F};
+    std::optional<Vec3> ruth;
+    std::optional<Vec3> cole; ///< As a friend.
+    std::optional<SnowSlope> slope;
 };
-[[nodiscard]] AmbushSite BuildAmbush(const TerrainField& field);
+/// A barricade across the road at the ford, and a lookout tower.
+[[nodiscard]] FightSite BuildAmbush(const TerrainField& field);
+
+/// What the player did about Cole changes who is at the mine.
+struct CampCrew {
+    bool avengers{false}; ///< More of them, because Cole was shot.
+    bool horses{true};    ///< Not when Cole has let them loose.
+    bool cole{false};     ///< He is there to help.
+};
+/// The old mine below the snow slope.
+[[nodiscard]] FightSite BuildCampSite(const TerrainField& field, const HighCamp& camp,
+                                      const CampCrew& crew);
 
 /// Who the gang is shooting at.
 struct Target {
@@ -37,6 +60,8 @@ struct Target {
     Vec3 velocity{0.0F};
     bool mounted{false};
     bool standing{true}; ///< Nobody shoots someone who is already down.
+    bool hidden{false};  ///< Those who wait do not know where to look.
+    float sight{95.0F};  ///< How far anyone can see to shoot.
 };
 
 /// A bullet from one of the gang.
@@ -62,22 +87,33 @@ public:
         Fighting,
         Running, ///< The leader, when the fight is lost.
         Down,
-        Beaten, ///< The leader, on his knees.
-        Captive,
-        Leaving
+        Beaten,  ///< The leader, on his knees.
+        Captive, ///< Rides along, as a prisoner or as a friend.
+        Leaving,
+        Idle ///< A friend who waits to be met.
     };
     using Ready = std::function<bool(const Vec3&)>;
 
     explicit Gang(std::shared_ptr<const TerrainField> field) : field_(std::move(field)) {}
 
     void SetShape(BodyShape shape) { shape_ = std::move(shape); }
-    [[nodiscard]] Result<void> Spawn(PhysicsWorld& physics, const AmbushSite& site);
-    /// Only the leader, on his horse and tied, for a game that continues after the fight.
-    [[nodiscard]] Result<void> SpawnCaptive(PhysicsWorld& physics, const Vec3& near);
+    [[nodiscard]] Result<void> Spawn(PhysicsWorld& physics, const FightSite& site);
+    /// Who rides with the player, for a game that continues after a fight.
+    struct Party {
+        std::optional<Chief> captive;
+        bool ruth{false};
+        bool cole{false};
+    };
+    [[nodiscard]] Result<void> SpawnParty(PhysicsWorld& physics, const Party& party,
+                                          const Vec3& near);
     void Clear(PhysicsWorld& physics);
     [[nodiscard]] bool Empty() const noexcept { return outlaws_.empty(); }
 
     void Attack();
+    /// A friend gets on their horse and comes along.
+    void Join(PhysicsWorld& physics, Friend who);
+    /// Where a friend waits to be met. Empty when they are not there, or already ride along.
+    [[nodiscard]] std::optional<Vec3> Waiting(Friend who) const;
     /// The leader's fate once he is beaten: ride along as a prisoner, or ride away.
     void Release(PhysicsWorld& physics, bool captive);
 
@@ -92,6 +128,8 @@ public:
     [[nodiscard]] std::optional<Hit> Trace(const Ray& ray, float slack) const;
     void Shoot(const Hit& hit, const Vec3& direction, PhysicsWorld& physics);
     void Blast(const Explosion& explosion, PhysicsWorld& physics);
+    /// Snow, or anything else that carries people off.
+    void Sweep(const std::function<Vec3(const Vec3&)>& push, PhysicsWorld& physics);
     /// A galloping horse goes through people on foot.
     void Trample(const Vec3& position, const Vec3& velocity, PhysicsWorld& physics);
 
@@ -99,7 +137,7 @@ public:
     /// Still in the fight, the leader included.
     [[nodiscard]] std::size_t Standing() const;
     /// The chest of the nearest outlaw who is out of cover and still fights.
-    [[nodiscard]] std::optional<Vec3> Nearest(const Vec3& from) const;
+    [[nodiscard]] std::optional<Vec3> Nearest(const Vec3& from, bool withLeader = true) const;
     [[nodiscard]] std::optional<Mood> LeaderMood() const;
     [[nodiscard]] Vec3 LeaderPosition() const;
     [[nodiscard]] bool LeaderDead() const noexcept { return leaderDead_; }
@@ -111,7 +149,7 @@ public:
               float seconds) const;
 
 private:
-    enum class Role : std::uint8_t { Gunman, Lookout, Rider, Leader };
+    enum class Role : std::uint8_t { Gunman, Lookout, Rider, Leader, Ruth, Cole };
     struct Outlaw {
         Role role{Role::Gunman};
         Mood mood{Mood::Waiting};
@@ -144,6 +182,8 @@ private:
 
     [[nodiscard]] Result<Outlaw*> Add(PhysicsWorld& physics, Role role, const Vec3& at,
                                       bool mounted);
+    /// Out of the fight for good, whatever happens around them.
+    [[nodiscard]] static bool Settled(const Outlaw& outlaw) { return outlaw.mood >= Mood::Captive; }
     [[nodiscard]] static AnimalMotion Gait(const Outlaw& outlaw, float alpha, float seconds);
     [[nodiscard]] HumanDraw DrawnOf(const Outlaw& outlaw, float alpha, float seconds) const;
     [[nodiscard]] HumanLimbs LimbsOf(const Outlaw& outlaw, float alpha, float seconds) const;
@@ -156,6 +196,8 @@ private:
     void StandUp(Outlaw& outlaw, PhysicsWorld& physics);
     void StepFighter(Outlaw& outlaw, const Target& target, PhysicsWorld& physics, float seconds);
     void StepRide(Outlaw& outlaw, const Target& target, PhysicsWorld& physics, float seconds);
+    /// Cole, when he has come to help.
+    void StepFriend(Outlaw& outlaw, PhysicsWorld& physics, float seconds);
     void StepDown(Outlaw& outlaw, PhysicsWorld& physics, float seconds);
     void FireAt(Outlaw& outlaw, const Target& target, const PhysicsWorld& physics);
     /// The clearest heading towards a goal.
@@ -164,6 +206,7 @@ private:
 
     std::shared_ptr<const TerrainField> field_;
     BodyShape shape_;
+    Chief chief_{Chief::Cole};
     std::vector<Vec3> escape_;
     std::vector<Outlaw> outlaws_;
     std::vector<GangShot> shots_;
