@@ -9,7 +9,7 @@ The handover defines M0 and describes success as "a playable, visually compellin
 | **M2** Physics and character | Jolt Physics on WASM, entity system, third-person character on the terrain | The character walks, runs, jumps and collides in both browsers | Done |
 | **M3** Living world | Time of day, weather, a hand-placed settlement, wildlife, townsfolk, a horse to ride | Creatures and people act on their own, and the horse can be ridden | Done |
 | **M4** Playable slice | Interaction, a short objective, sound, saving, on-screen guidance | A new player can start, finish the objective, leave, and come back to their progress | Done |
-| **M5** Ambush at the ford | Gunfight on foot and horseback, tumbling bodies, dynamite, a chase, and a choice that changes the ending | The mission can be won and lost in both browsers | In progress |
+| **M5** Ambush at the ford | Gunfight on foot and horseback, tumbling bodies, dynamite, a chase, and a choice that changes the ending | The mission can be won and lost in both browsers | Done |
 
 A milestone counts as done when its tests pass in both Firefox and Chrome. The tests play the whole story by key press, natively and in both browsers. In the browsers they move the player between places instead of riding the whole way.
 

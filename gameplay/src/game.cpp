@@ -1390,7 +1390,8 @@ std::string Game::StatusJson() const {
     json.Integer("hits", fight_.Hits());
     json.Integer("hurts", hurts_);
     json.Integer("outlaws", fight_.Outlaws().Standing());
-    if (const auto threat = fight_.Outlaws().Nearest(camera_.position);
+    // Nearest to the player: the camera swings around as it turns, and the mark would jump.
+    if (const auto threat = fight_.Outlaws().Nearest(PlayerPosition());
         threat && quest_.InFight()) {
         const Vec3 to = *threat - camera_.position;
         json.Number("threatBearing", Bearing({to.x, to.z}));

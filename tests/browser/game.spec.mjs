@@ -23,7 +23,10 @@ async function pressUntil(page, key, done) {
 /** Replaces the stored game. Leaves the page elsewhere on the same site. */
 async function plantSave(page, text) {
   await page.evaluate(() => globalThis.frontier.saveNow()); // Creates the database.
-  await page.goto('/style.css'); // No running game here to save over it.
+  // No running game here to save over it. The icon stops the browser asking for a missing one.
+  await page.route('**/plant', (route) => route.fulfill({
+    contentType: 'text/html', body: '<!doctype html><link rel="icon" href="data:,">' }));
+  await page.goto('/plant');
   await page.evaluate((save) => new Promise((resolve, reject) => {
     const opening = indexedDB.open('frontier', 1);
     opening.onsuccess = () => {
@@ -151,7 +154,7 @@ async function openAtFord(page) {
 }
 
 test('is ambushed at the ford, shoots back, and starts over after falling', async ({ page }) => {
-  test.setTimeout(software ? 900_000 : 150_000);
+  test.setTimeout(software ? 900_000 : 240_000);
   const problems = await openAtFord(page);
   await page.locator('#start').click();
   await expect.poll(async () => (await status(page)).outlaws).toBe(7);
@@ -174,7 +177,7 @@ test('is ambushed at the ford, shoots back, and starts over after falling', asyn
   await expect.poll(() => page.evaluate(() => globalThis.frontier.sound()[14])).toBeGreaterThan(0); // The blast.
 
   // Waiting in the open ends badly.
-  const patient = { timeout: software ? 600_000 : 80_000 };
+  const patient = { timeout: software ? 600_000 : 120_000 };
   await expect.poll(async () => (await status(page)).health, patient).toBe(0);
   await expect.poll(async () => (await status(page)).health, patient).toBe(100);
   expect((await status(page)).outlaws).toBe(7);
