@@ -50,7 +50,8 @@ Walker::Tuning HorseTuning() {
             .jumpSpeed = 6.6F,
             .swimSpeed = 2.6F,
             .floatDepth = 1.25F,
-            .strideLength = 3.2F,
+            .strideLength = 1.4F,
+            .strideGrowth = 0.32F,
             .steers = true};
 }
 
@@ -154,8 +155,11 @@ void Walker::Step(PhysicsWorld& physics, const MoveIntent& intent,
 
     // Longer steps at speed keep the cadence believable.
     const float stride = Stride();
-    const float length = tuning_.strideLength * (1.0F + (0.75F * std::max(stride - 1.0F, 0.0F)) +
-                                                 (0.25F * std::min(stride, 1.0F)));
+    const float length =
+        tuning_.strideGrowth > 0.0F
+            ? tuning_.strideLength + (tuning_.strideGrowth * speed_)
+            : tuning_.strideLength * (1.0F + (0.75F * std::max(stride - 1.0F, 0.0F)) +
+                                      (0.25F * std::min(stride, 1.0F)));
     phase_ += speed_ * stepSeconds / length * kTau;
     const auto beats = [](float phase) { return static_cast<int>(std::floor(phase / kPi)); };
     if (grounded_ && speed_ > 0.4F && beats(phase_) != beats(previousPhase_)) {

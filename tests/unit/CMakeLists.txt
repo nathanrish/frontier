@@ -7,6 +7,7 @@ add_executable(frontier_tests
     engine_test.cpp
     gameplay_test.cpp
     graphics_test.cpp
+    horse_test.cpp
     jobs_test.cpp
     person_test.cpp
     physics_test.cpp

@@ -4,6 +4,7 @@
 #include "frontier/gameplay/creatures.h"
 #include "frontier/gameplay/figure.h"
 #include "frontier/gameplay/gunfight.h"
+#include "frontier/gameplay/horse.h"
 #include "frontier/gameplay/models.h"
 #include "frontier/gameplay/person.h"
 #include "frontier/gameplay/player.h"
@@ -73,6 +74,9 @@ public:
     /// Realistic people from the page. Until they and their images are there, simple ones stand in.
     [[nodiscard]] Result<void> SetPeople(std::span<const std::byte> file);
 
+    /// The realistic horse from the page. The simple one stands in until it is there.
+    [[nodiscard]] Result<void> SetHorse(std::span<const std::byte> file);
+
     [[nodiscard]] SoundState Sound() const;
     /// Empty while there is nothing to save, as with the free camera.
     [[nodiscard]] std::string Save() const;
@@ -119,6 +123,7 @@ private:
         MeshHandle wagon;
         MeshHandle figure;
         std::array<std::array<MeshHandle, Cast::kLevels>, kBodies> people{};
+        std::array<MeshHandle, HorseBody::kLevels> horse{};
         InstancesHandle identity;
     };
 
@@ -150,7 +155,12 @@ private:
     void DrawActors(float alpha);
     /// Draws everyone in people_, in the style the settings ask for.
     void DrawPeople(RenderScene& scene);
-    void DrawCast(const Cast& cast, RenderScene& scene) const;
+    /// Null until its file has been loaded and sent to the GPU.
+    [[nodiscard]] const HorseBody* RealisticHorse() const;
+    /// Works out the footing of a horse from the ground below it.
+    void Settle(HorseDraw& horse) const;
+    void DrawHorses(RenderScene& scene);
+    void DrawCast(const Cast& cast, RenderScene& scene);
     void DrawRain(const Vec3& eye);
     void DrawBirds();
     [[nodiscard]] Result<void> UseScans(Renderer& renderer);
@@ -175,8 +185,9 @@ private:
     HumanLook look_;
     std::optional<Figure> figure_; ///< Only with the `figures` setting.
     std::optional<Cast> cast_;
+    std::optional<HorseBody> horseBody_;
+    std::vector<HorseDraw> horses_; ///< To draw this frame.
     std::vector<HumanDraw> people_;
-    std::vector<HorseDraw> horses_;
 
     Camera camera_;
     FollowCamera follow_;

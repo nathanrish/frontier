@@ -134,6 +134,11 @@ EMSCRIPTEN_KEEPALIVE bool frontier_set_people(const std::byte* data, std::size_t
     return g_app != nullptr && g_app->game.SetPeople(std::span(data, size)).has_value();
 }
 
+/// The horse from tools/shape_horse.py. Returns false when it is not valid.
+EMSCRIPTEN_KEEPALIVE bool frontier_set_horse(const std::byte* data, std::size_t size) {
+    return g_app != nullptr && g_app->game.SetHorse(std::span(data, size)).has_value();
+}
+
 EMSCRIPTEN_KEEPALIVE bool frontier_has_scans() {
     const frontier::Renderer* renderer = g_app != nullptr ? g_app->engine.GetRenderer() : nullptr;
     return renderer != nullptr && renderer->ScansReady();

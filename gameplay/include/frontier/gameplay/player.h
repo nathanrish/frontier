@@ -48,7 +48,10 @@ public:
         float swimSpeed{1.8F};
         float floatDepth{1.30F};  ///< How far the feet are under water while swimming.
         float strideLength{1.5F}; ///< Metres per full cycle at walking pace.
-        bool steers{false};       ///< Moves only the way it faces, as a horse does.
+        /// Seconds of movement added to each cycle. When above zero, the length grows with speed
+        /// alone and `strideLength` is its value at a crawl.
+        float strideGrowth{0.0F};
+        bool steers{false}; ///< Moves only the way it faces, as a horse does.
     };
 
     [[nodiscard]] static Result<Walker> Create(PhysicsWorld& physics, const Tuning& tuning,

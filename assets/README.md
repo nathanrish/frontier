@@ -1,6 +1,6 @@
 # Scanned assets
 
-Places and things are made from Poly Haven sets by [pack_assets.py](../tools/pack_assets.py). People are made by another script and described [further down](#people). Poly Haven publishes under [CC0](https://polyhaven.com/license): any use is allowed, including passing the files on, and no credit is required.
+Places and things are made from Poly Haven sets by [pack_assets.py](../tools/pack_assets.py). [People](#people) and the [horse](#horse) are made by other scripts. Poly Haven publishes under [CC0](https://polyhaven.com/license): any use is allowed, including passing the files on, and no credit is required.
 
 | Set | Used for |
 | --- | --- |
@@ -91,6 +91,14 @@ aa8f2212633a07a7e9a805e90977f4fd  namaqualand_boulder_02/namaqualand_boulder_02.
 afe526a6ff3161fd748834455f24fba4  namaqualand_boulder_02/textures/namaqualand_boulder_02_nor_gl_1k.jpg
 e55ce7ca61d88db276528e7097a21a47  namaqualand_boulder_02/textures/namaqualand_boulder_02_arm_1k.jpg
 155c01a1e90b8e2a52b287ada98c52d0  namaqualand_boulder_02/textures/namaqualand_boulder_02_diff_1k.jpg
+```
+
+## Horse
+
+`models/horse.bin` comes from no outside source. [shape_horse.py](../tools/shape_horse.py) makes it from numbers in the script. It needs numpy, and takes about a minute and a half:
+
+```powershell
+python -X utf8 -I tools/shape_horse.py assets
 ```
 
 ## People

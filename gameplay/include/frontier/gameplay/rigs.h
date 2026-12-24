@@ -79,12 +79,21 @@ void DrawHuman(DrawList& list, const Pose& root, const HumanLook& look, const Hu
 
 enum class Species : std::uint8_t { Horse, Stag, Doe };
 
+/// The ground under a horse, relative to its root.
+struct Footing {
+    std::array<float, 4> hooves{}; ///< Height under each hoof.
+    float lift{0.0F};              ///< Height under the middle of the body.
+    float slope{0.0F};             ///< Uphill ahead is positive. Radians.
+};
+
 struct AnimalMotion {
     float phase{0.0F};   ///< One stride per turn.
     float stride{0.0F};  ///< 0 standing, 1 walking, 2 trotting, 3 galloping.
     float grazing{0.0F}; ///< 0 head up, 1 head down.
     float seconds{0.0F};
     bool saddled{false};
+    float speed{0.0F}; ///< Metres per second. Only the realistic horse uses this and the footing.
+    Footing footing{};
 };
 /// Rigid limbs of a horse, built like HumanLimbs.
 enum class HorseLimb : std::uint8_t {

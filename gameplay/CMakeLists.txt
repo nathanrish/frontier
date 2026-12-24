@@ -8,9 +8,11 @@ add_library(frontier_gameplay STATIC
     src/gang.cpp
     src/gunfight.cpp
     src/gunplay.cpp
+    src/horse.cpp
     src/models.cpp
     src/person.cpp
     src/player.cpp
+    src/posture.cpp
     src/prop_meshes.cpp
     src/quest.cpp
     src/rigs.cpp

@@ -141,5 +141,87 @@ TEST(Cast, RejectsDamagedFiles) {
     EXPECT_FALSE(accepts(with(mesh + 8 + 20, 0xFFFFU))); // A joint that does not exist.
 }
 
+/// Which way the barrel points.
+Vec3 Barrel(const HumanMotion& motion) {
+    std::vector<JointMatrix> joints;
+    return Shipped().Animate(Body::Rider, motion, joints).rotation * Vec3{0.0F, 0.0F, -1.0F};
+}
+
+TEST(Cast, PointsTheRevolverWhereItAims) {
+    for (const bool riding : {false, true}) {
+        for (const float yaw : {-1.0F, 0.0F, 0.8F}) {
+            for (const float pitch : {-0.5F, 0.0F, 0.5F}) {
+                HumanMotion motion{.seconds = 3.0F, .riding = riding};
+                motion.aim = 1.0F;
+                motion.aimYaw = yaw;
+                motion.aimPitch = pitch;
+                motion.armed = true;
+                const Vec3 way = Barrel(motion);
+                EXPECT_NEAR(std::asin(way.y), pitch, 0.01F);
+                EXPECT_NEAR(std::atan2(-way.x, -way.z), yaw, 0.01F);
+            }
+        }
+    }
+}
+
+TEST(Cast, KeepsItsFeetDownInAFight) {
+    for (std::size_t i = 0; i < kBodies; ++i) {
+        const auto body = static_cast<Body>(i);
+        HumanMotion crouching{.seconds = 1.0F};
+        crouching.crouch = 1.0F;
+        const Extent low = Pose(body, crouching);
+        EXPECT_NEAR(low.bottom, 0.0F, 0.09F) << i;
+        EXPECT_LT(low.top, Pose(body, {.seconds = 1.0F}).top - 0.3F) << i;
+        HumanMotion kneeling{.seconds = 1.0F};
+        kneeling.surrender = 1.0F;
+        // The hem of a skirt sinks into the grass.
+        const bool skirt = body == Body::Homesteader || body == Body::Shopkeeper;
+        EXPECT_NEAR(Pose(body, kneeling).bottom, 0.0F, skirt ? 0.2F : 0.09F) << i;
+    }
+}
+
+TEST(Cast, StaysWholeInEveryActionAtOnce) {
+    for (int i = 0; i < 128; ++i) {
+        const auto on = [&](int bit) { return (i >> bit) % 2 == 1 ? 1.0F : 0.0F; };
+        HumanMotion motion{.phase = 2.0F, .stride = on(0) * 2.0F, .seconds = 9.0F};
+        motion.aim = on(1);
+        motion.recoil = on(2);
+        motion.reloading = on(3);
+        motion.crouch = on(4);
+        motion.flinch = on(5);
+        motion.surrender = on(6);
+        const Extent extent = Pose(Body::Marshal, motion);
+        EXPECT_TRUE(std::isfinite(extent.bottom) && std::isfinite(extent.top)) << i;
+        EXPECT_LT(extent.reach, 1.4F) << i;
+        EXPECT_LT(extent.top - extent.bottom, 2.3F) << i;
+    }
+}
+
+TEST(Cast, FollowsTheLimbsOfAFall) {
+    // Lying on the back: everything turns with the body.
+    const HumanLook look;
+    const HumanLimbs standing = PoseHuman({}, look, {});
+    const frontier::Pose down{{0.0F, 0.2F, 0.0F}, glm::angleAxis(1.5708F, Vec3{1.0F, 0.0F, 0.0F})};
+    HumanLimbs lying = standing;
+    for (auto& limb : lying) {
+        limb = down * limb;
+    }
+    const auto extent = [&](const HumanLimbs& limbs) {
+        std::vector<JointMatrix> joints;
+        Shipped().Animate(Body::Rider, limbs, joints);
+        Extent all;
+        for (std::size_t i = 0; i < joints.size(); ++i) {
+            const Vec3 at =
+                Move(joints[i], Shipped().Bones(Body::Rider).RestPosition(static_cast<int>(i)));
+            all.bottom = std::min(all.bottom, at.y);
+            all.top = std::max(all.top, at.y);
+        }
+        return all;
+    };
+    EXPECT_GT(extent(standing).top, 1.5F);
+    EXPECT_NEAR(extent(standing).bottom, 0.0F, 0.1F);
+    EXPECT_LT(extent(lying).top, 0.6F);
+}
+
 } // namespace
 } // namespace frontier

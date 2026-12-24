@@ -227,7 +227,8 @@ AnimalMotion Gang::Gait(const Outlaw& outlaw, float alpha, float seconds) {
     return {.phase = outlaw.horse->PhaseAt(alpha),
             .stride = outlaw.horse->Stride() * 1.5F,
             .seconds = seconds,
-            .saddled = true};
+            .saddled = true,
+            .speed = outlaw.horse->Speed()};
 }
 
 HumanMotion Gang::MotionOf(const Outlaw& outlaw, float alpha, float seconds) {

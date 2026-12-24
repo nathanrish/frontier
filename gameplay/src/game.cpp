@@ -16,6 +16,7 @@ constexpr float kPi = std::numbers::pi_v<float>;
 constexpr float kTalkReach = 2.6F;
 constexpr float kPickupReach = 2.2F;
 constexpr float kMountReach = 2.9F;
+constexpr Vec3 kHorseCoat{0.215F, 0.105F, 0.055F};
 constexpr float kJudgeReach = 6.0F;
 constexpr float kAmbushRange = 66.0F;
 constexpr float kSlowMotion = 0.28F;
@@ -747,6 +748,15 @@ Result<void> Game::SetPeople(std::span<const std::byte> file) {
     return {};
 }
 
+Result<void> Game::SetHorse(std::span<const std::byte> file) {
+    auto horse = HorseBody::Parse(file);
+    if (!horse) {
+        return std::unexpected(horse.error());
+    }
+    horseBody_ = std::move(*horse);
+    return {};
+}
+
 Result<void> Game::UseScans(Renderer& renderer) {
     scanned_ = true; // Even when it fails: the meshes made in code stay in use.
     struct Swap {
@@ -762,6 +772,16 @@ Result<void> Game::UseScans(Renderer& renderer) {
         MeshHandle& target = meshes_.parts[static_cast<std::size_t>(swap.part)];
         renderer.Destroy(target);
         target = *mesh;
+    }
+    if (horseBody_) {
+        for (std::size_t level = 0; level < HorseBody::kLevels; ++level) {
+            const SkinnedModel& model = horseBody_->ModelOf(level);
+            const auto mesh = renderer.CreateSkinnedMesh("horse", model.mesh, model.skin);
+            if (!mesh) {
+                return std::unexpected(mesh.error());
+            }
+            meshes_.horse[level] = *mesh;
+        }
     }
     if (cast_) {
         for (std::size_t body = 0; body < kBodies; ++body) {
@@ -803,11 +823,9 @@ void Game::DrawActors(float alpha) {
     horses_.push_back(PlayerHorseDraw(alpha));
     people_.push_back(PlayerDraw(alpha));
     fight_.Outlaws().Draw(people_, horses_, alpha, seconds);
-    for (const HorseDraw& horse : horses_) {
-        if (horse.limbs) {
-            DrawHorse(draws_, *horse.limbs, horse.coat);
-        } else {
-            DrawAnimal(draws_, horse.root, Species::Horse, horse.coat, horse.motion);
+    for (HorseDraw& horse : horses_) {
+        if (!horse.limbs) {
+            Settle(horse);
         }
     }
 }
@@ -817,12 +835,14 @@ AnimalMotion Game::HorseGait(float alpha) const {
             .stride = horse_->Stride() * 1.5F,
             .grazing = horseGrazing_,
             .seconds = static_cast<float>(std::fmod(seconds_, 3600.0)),
-            .saddled = true};
+            .saddled = true,
+            .speed = horse_->Speed()};
 }
 
 HorseDraw Game::PlayerHorseDraw(float alpha) const {
     const Motion at = horse_->At(alpha);
-    HorseDraw horse{.root = {at.position, YawRotation(at.yaw)}, .motion = HorseGait(alpha)};
+    HorseDraw horse{
+        .root = {at.position, YawRotation(at.yaw)}, .coat = kHorseCoat, .motion = HorseGait(alpha)};
     if (horseFall_) {
         horse.limbs = horseFall_->body.At(alpha);
         horse.root.position = (*horse.limbs)[0].position;
@@ -845,7 +865,9 @@ HumanDraw Game::PlayerDraw(float alpha) const {
                                .armed = drawn_ > 0.0F || reload > 0.0F}};
     if (mounted_) {
         const Motion horse = horse_->At(alpha);
-        drawn.root = Pose{horse.position, YawRotation(horse.yaw)} * SaddleSeat(HorseGait(alpha));
+        const AnimalMotion gait = HorseGait(alpha);
+        drawn.root = Pose{horse.position, YawRotation(horse.yaw)} *
+                     (RealisticHorse() != nullptr ? HorseBody::Seat(gait) : SaddleSeat(gait));
         drawn.motion.aimYaw =
             std::clamp(std::remainder(follow_.Yaw() - horse.yaw, 2.0F * kPi), -2.2F, 2.2F);
     } else {
@@ -874,7 +896,8 @@ void Game::DrawPeople(RenderScene& scene) {
     if (!figure_) {
         for (const HumanDraw& person : people_) {
             if (person.limbs) {
-                DrawHuman(draws_, *person.limbs, person.look, person.look.hasSkirt, false);
+                DrawHuman(draws_, *person.limbs, person.look, person.look.hasSkirt,
+                          person.motion.armed);
             } else {
                 DrawHuman(draws_, person.root, person.look, person.motion);
             }
@@ -892,18 +915,117 @@ void Game::DrawPeople(RenderScene& scene) {
     scene.bodies.push_back(std::move(batch));
 }
 
-void Game::DrawCast(const Cast& cast, RenderScene& scene) const {
+namespace {
+
+/// Limbs in the world, seen from a place, for a body that will be drawn at a scale.
+template <std::size_t N>
+std::array<Pose, N> LimbsFrom(std::array<Pose, N> limbs, const Vec3& place, float scale) {
+    for (Pose& limb : limbs) {
+        limb.position = (limb.position - place) / scale;
+    }
+    return limbs;
+}
+
+/// An aim is meant for the world. Takes out the tilt of a saddle on a hill.
+HumanMotion LevelAim(HumanMotion motion, const Quat& root) {
+    if (motion.aim > 0.0F) {
+        const Vec3 ahead = root * Vec3{0.0F, 0.0F, -1.0F};
+        const float facing = std::atan2(-ahead.x, -ahead.z);
+        const Vec3 aim = YawRotation(facing + motion.aimYaw) *
+                         Vec3{0.0F, std::sin(motion.aimPitch), -std::cos(motion.aimPitch)};
+        const Vec3 inBody = glm::conjugate(root) * aim;
+        motion.aimYaw = std::atan2(-inBody.x, -inBody.z);
+        motion.aimPitch = std::asin(std::clamp(inBody.y, -1.0F, 1.0F));
+    }
+    return motion;
+}
+
+} // namespace
+
+const HorseBody* Game::RealisticHorse() const {
+    return horseBody_ && meshes_.horse.back() ? &*horseBody_ : nullptr;
+}
+
+void Game::Settle(HorseDraw& horse) const {
+    const HorseBody* body = RealisticHorse();
+    if (body == nullptr || !field_) {
+        return;
+    }
+    const auto ground = [&](const Vec3& at) {
+        const Vec3 place = (horse.root * Pose{at}).position;
+        return field_->Height(place.x, place.z) - horse.root.position.y;
+    };
+    // Afloat, or up on something built, the ground below says nothing about the hooves.
+    const float touching = 1.0F - Smoothstep(0.25F, 0.5F, std::abs(ground(Vec3{0.0F})));
+    horse.motion.footing = body->FootingOn(horse.motion, [&](const Vec3& at) {
+        return std::clamp(ground(at), -0.8F, 0.8F) * touching;
+    });
+}
+
+void Game::DrawHorses(RenderScene& scene) {
+    constexpr float kNear = 25.0F;
+    const HorseBody* body = RealisticHorse();
+    if (body == nullptr) {
+        for (const HorseDraw& horse : horses_) {
+            if (horse.limbs) {
+                frontier::DrawHorse(draws_, *horse.limbs, horse.coat);
+            } else {
+                DrawAnimal(draws_, horse.root, Species::Horse, horse.coat, horse.motion);
+            }
+        }
+        return;
+    }
+    std::array<SkinnedBatch, HorseBody::kLevels> batches;
+    for (const HorseDraw& horse : horses_) {
+        const Pose root = horse.limbs ? Pose{horse.limbs->front().position} : horse.root;
+        const bool far = glm::distance(root.position, camera_.position) > kNear;
+        SkinnedBatch& batch = batches[far ? 1 : 0];
+        Instance instance{.position = root.position, .scale = Vec3{1.0F}};
+        instance.SetRotation(root.rotation);
+        // The colours of the file are for a bay horse. The tint makes others from it, mostly darker
+        // and lighter ones, because it reaches the saddle and blanket too.
+        const Vec3 coat = horse.coat / kHorseCoat;
+        const float shade = (coat.x + coat.y + coat.z) / 3.0F;
+        instance.tint =
+            PackColor(glm::min(glm::mix(Vec3{shade}, coat, 0.3F) * 0.5F, Vec3{1.0F}), 1.0F);
+        batch.instances.push_back(instance);
+        if (horse.limbs) {
+            body->Animate(LimbsFrom(*horse.limbs, root.position, 1.0F), batch.joints);
+        } else {
+            body->Animate(horse.motion, batch.joints);
+        }
+    }
+    for (std::size_t level = 0; level < HorseBody::kLevels; ++level) {
+        if (!batches[level].instances.empty()) {
+            batches[level].mesh = meshes_.horse[level];
+            scene.bodies.push_back(std::move(batches[level]));
+        }
+    }
+}
+
+void Game::DrawCast(const Cast& cast, RenderScene& scene) {
     constexpr float kNear = 22.0F;
     std::array<std::array<SkinnedBatch, Cast::kLevels>, kBodies> batches;
     for (const HumanDraw& person : people_) {
         const auto body = static_cast<std::size_t>(person.look.body);
-        const bool far = glm::distance(person.root.position, camera_.position) > kNear;
+        const float height = person.look.height;
+        const Pose root = person.limbs ? Pose{person.limbs->front().position} : person.root;
+        const bool far = glm::distance(root.position, camera_.position) > kNear;
         SkinnedBatch& batch = batches[body][far ? 1 : 0];
-        Instance instance{.position = person.root.position, .scale = Vec3{person.look.height}};
-        instance.SetRotation(person.root.rotation);
+        Instance instance{.position = root.position, .scale = Vec3{height}};
+        instance.SetRotation(root.rotation);
         instance.tint = PackColor(person.look.dye, 1.0F);
         batch.instances.push_back(instance);
-        cast.Animate(person.look.body, person.motion, batch.joints);
+        Pose grip =
+            person.limbs
+                ? cast.Animate(person.look.body, LimbsFrom(*person.limbs, root.position, height),
+                               batch.joints)
+                : cast.Animate(person.look.body, LevelAim(person.motion, root.rotation),
+                               batch.joints);
+        if (person.motion.armed) {
+            grip.position *= height;
+            draws_.Add(ModelPart::Revolver, root * grip);
+        }
     }
     for (std::size_t body = 0; body < kBodies; ++body) {
         for (std::size_t level = 0; level < Cast::kLevels; ++level) {
@@ -1030,6 +1152,7 @@ void Game::OnExtract(double alpha, RenderScene& scene) {
 
     draws_.Clear();
     DrawActors(blend);
+    DrawHorses(scene);
     DrawPeople(scene);
     DrawRain(camera_.position);
     DrawBirds();

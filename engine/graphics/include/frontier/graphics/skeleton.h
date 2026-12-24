@@ -29,6 +29,7 @@ public:
 
     [[nodiscard]] std::size_t Size() const noexcept { return parents_.size(); }
     [[nodiscard]] std::span<const JointPose> Rest() const noexcept { return rest_; }
+    [[nodiscard]] int Parent(int joint) const { return parents_[static_cast<std::size_t>(joint)]; }
     /// Where a joint is in the rest pose, relative to the body.
     [[nodiscard]] Vec3 RestPosition(int joint) const;
 
