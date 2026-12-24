@@ -51,8 +51,7 @@ fn place(vertex: MeshVertex, instance: MeshInstance) -> vec3f {
     return world;
 }
 
-@vertex
-fn vs_main(vertex: MeshVertex, instance: MeshInstance) -> MeshOutput {
+fn shape(vertex: MeshVertex, instance: MeshInstance) -> MeshOutput {
     var out: MeshOutput;
     out.world = place(vertex, instance);
     out.clip = frame.view_projection * vec4f(out.world, 1.0);
@@ -64,6 +63,11 @@ fn vs_main(vertex: MeshVertex, instance: MeshInstance) -> MeshOutput {
     let glowing = instance.tint.a > 0.6 && instance.tint.a < 0.9;
     out.color = vec4f(vertex.color.rgb * instance.tint.rgb * 2.0, select(vertex.color.a, -1.0, glowing));
     return out;
+}
+
+@vertex
+fn vs_main(vertex: MeshVertex, instance: MeshInstance) -> MeshOutput {
+    return shape(vertex, instance);
 }
 
 // Used with the light's matrix in view_projection.

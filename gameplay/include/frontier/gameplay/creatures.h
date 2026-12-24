@@ -1,6 +1,7 @@
 #pragma once
 
 #include "frontier/ecs/entity_world.h"
+#include "frontier/gameplay/figure.h"
 #include "frontier/gameplay/player.h"
 #include "frontier/gameplay/rigs.h"
 #include "frontier/gameplay/settlement.h"
@@ -68,7 +69,9 @@ public:
     Creatures(std::shared_ptr<const TerrainField> field, const Settlement& settlement);
 
     void Step(const Presence& player, double hour, const PhysicsWorld& physics, float stepSeconds);
-    void Draw(DrawList& list, const Vec3& eye, float alpha, float seconds) const;
+    /// Adds animals to the list, and the people outdoors to `people`.
+    void Draw(DrawList& list, std::vector<HumanDraw>& people, const Vec3& eye, float alpha,
+              float seconds) const;
 
     /// The nearest person within reach of a position, if any.
     [[nodiscard]] std::optional<Entity> PersonNear(const Vec3& position, float reach) const;

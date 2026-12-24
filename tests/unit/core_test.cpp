@@ -151,7 +151,7 @@ TEST(Config, ParsesKnownKeys) {
 TEST(Config, RejectsBadInputWithStructuredError) {
     for (const std::string_view bad :
          {"workers", "workers=-1", "workers=two", "workers=1.5", "fixed-hz=0", "max-delta=nan",
-          "log=loud", "colour=red", "frames=", "quality=best", "hour=24", "fresh=2"}) {
+          "log=loud", "colour=red", "frames=", "quality=best", "hour=24", "fresh=2", "figures=2"}) {
         const auto config = ParseConfig(std::array{bad});
         ASSERT_FALSE(config.has_value()) << bad;
         EXPECT_EQ(config.error().code, ErrorCode::InvalidArgument);

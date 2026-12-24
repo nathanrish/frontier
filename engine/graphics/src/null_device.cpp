@@ -80,7 +80,7 @@ Result<TextureSetHandle> NullDevice::CreateTextureSet(std::span<const TextureBin
 }
 
 Result<PipelineHandle> NullDevice::CreatePipeline(const PipelineDesc& desc) {
-    if (desc.wgsl.empty() || desc.uniformSize == 0 || desc.streams.size() > 2) {
+    if (desc.wgsl.empty() || desc.uniformSize == 0 || desc.streams.size() > kMaxStreams) {
         return Fail(ErrorCode::InvalidArgument, "bad pipeline description", desc.label);
     }
     // Catches entry points that were renamed on one side only, which no other native check sees.
@@ -92,7 +92,7 @@ Result<PipelineHandle> NullDevice::CreatePipeline(const PipelineDesc& desc) {
     Pipeline pipeline{
         desc.uniformSize, {desc.textures.begin(), desc.textures.end()}, {}, desc.color, desc.depth};
     for (const VertexStream& stream : desc.streams) {
-        pipeline.strides.push_back(stream.stride);
+        pipeline.streams.push_back({stream.stride, stream.perInstance});
     }
     return pipelines_.Insert(std::move(pipeline));
 }
@@ -133,6 +133,7 @@ Result<void> NullDevice::BeginFrame() {
     inFrame_ = true;
     uniformBytes_ = 0;
     vertexBytes_ = 0;
+    storageBytes_ = 0;
     return {};
 }
 
@@ -153,6 +154,16 @@ Result<TransientSlice> NullDevice::PushVertices(std::span<const std::byte> data)
     }
     const TransientSlice slice{vertexBytes_, size};
     vertexBytes_ += size;
+    return slice;
+}
+
+Result<TransientSlice> NullDevice::PushStorage(std::span<const std::byte> data) {
+    const auto size = static_cast<std::uint32_t>(data.size());
+    if (!inFrame_ || size % 4 != 0 || storageBytes_ + size > kStorageBudgetBytes) {
+        return Fail(ErrorCode::OutOfMemory, "transient storage budget exceeded");
+    }
+    const TransientSlice slice{storageBytes_, size};
+    storageBytes_ = Align(storageBytes_ + size, 16);
     return slice;
 }
 
@@ -202,7 +213,7 @@ Result<void> NullDevice::Draw(const DrawDesc& draw) {
             return Fail(ErrorCode::StaleHandle, "texture set does not match the pipeline");
         }
     }
-    for (std::size_t i = 0; i < pipeline->strides.size(); ++i) {
+    for (std::size_t i = 0; i < pipeline->streams.size(); ++i) {
         const StreamBinding& stream = draw.streams[i];
         const std::size_t* size = buffers_.Get(stream.buffer);
         if (stream.buffer && size == nullptr) {
@@ -210,8 +221,8 @@ Result<void> NullDevice::Draw(const DrawDesc& draw) {
         }
         const std::size_t available = size != nullptr ? *size : stream.transient.size;
         const std::size_t needed =
-            stream.offset +
-            (i == 1 ? std::size_t{draw.instances} * pipeline->strides[i] : pipeline->strides[i]);
+            stream.offset + (std::size_t{pipeline->streams[i].perInstance ? draw.instances : 1U} *
+                             pipeline->streams[i].stride);
         if (available < needed) {
             return Fail(ErrorCode::InvalidArgument, "vertex stream is too small");
         }

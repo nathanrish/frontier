@@ -120,6 +120,8 @@ wgpu::VertexFormat Convert(VertexFormat format) {
     case VertexFormat::Unorm8x4: return wgpu::VertexFormat::Unorm8x4;
     case VertexFormat::Snorm8x4: return wgpu::VertexFormat::Snorm8x4;
     case VertexFormat::Unorm16x2: return wgpu::VertexFormat::Unorm16x2;
+    case VertexFormat::Uint8x4: return wgpu::VertexFormat::Uint8x4;
+    case VertexFormat::Uint32: return wgpu::VertexFormat::Uint32;
     }
     return wgpu::VertexFormat::Float32x3;
 }
@@ -288,6 +290,7 @@ public:
     [[nodiscard]] Result<void> BeginFrame() override;
     [[nodiscard]] Result<TransientSlice> PushUniforms(std::span<const std::byte> data) override;
     [[nodiscard]] Result<TransientSlice> PushVertices(std::span<const std::byte> data) override;
+    [[nodiscard]] Result<TransientSlice> PushStorage(std::span<const std::byte> data) override;
     [[nodiscard]] Result<void> BeginPass(const PassDesc& pass) override;
     void SetViewport(std::uint32_t x, std::uint32_t y, std::uint32_t width,
                      std::uint32_t height) override {
@@ -382,9 +385,11 @@ private:
     wgpu::Sampler imageSampler_;
     wgpu::Buffer uniformRing_;
     wgpu::Buffer vertexRing_;
+    wgpu::Buffer storageRing_;
     std::uint32_t uniformAlignment_{256};
     std::vector<std::byte> uniformStaging_;
     std::vector<std::byte> vertexStaging_;
+    std::vector<std::byte> storageStaging_;
 
     wgpu::QuerySet timestamps_;
     wgpu::Buffer timestampResolve_;
@@ -408,8 +413,12 @@ void WebGpuDevice::CreateFrameResources() {
                    kUniformBudgetBytes);
     vertexRing_ = MakeBuffer("vertex-ring", wgpu::BufferUsage::Vertex | wgpu::BufferUsage::CopyDst,
                              kTransientVertexBudgetBytes);
+    storageRing_ =
+        MakeBuffer("storage-ring", wgpu::BufferUsage::Storage | wgpu::BufferUsage::CopyDst,
+                   kStorageBudgetBytes);
     uniformStaging_.reserve(kUniformBudgetBytes);
     vertexStaging_.reserve(kTransientVertexBudgetBytes);
+    storageStaging_.reserve(kStorageBudgetBytes);
 
     wgpu::SamplerDescriptor linear;
     linear.magFilter = wgpu::FilterMode::Linear;
@@ -441,7 +450,7 @@ void WebGpuDevice::CreateFrameResources() {
 }
 
 Result<PipelineHandle> WebGpuDevice::CreatePipeline(const PipelineDesc& desc) {
-    if (desc.wgsl.empty() || desc.uniformSize == 0 || desc.streams.size() > 2) {
+    if (desc.wgsl.empty() || desc.uniformSize == 0 || desc.streams.size() > kMaxStreams) {
         return std::unexpected(
             MakeError(ErrorCode::InvalidArgument, "incomplete pipeline description", desc.label));
     }
@@ -471,25 +480,31 @@ Result<PipelineHandle> WebGpuDevice::CreatePipeline(const PipelineDesc& desc) {
             }
         });
 
-    wgpu::BindGroupLayoutEntry layoutEntry;
-    layoutEntry.binding = 0;
-    layoutEntry.visibility = wgpu::ShaderStage::Vertex | wgpu::ShaderStage::Fragment;
-    layoutEntry.buffer.type = wgpu::BufferBindingType::Uniform;
-    layoutEntry.buffer.hasDynamicOffset = true;
-    layoutEntry.buffer.minBindingSize = desc.uniformSize;
+    std::array<wgpu::BindGroupLayoutEntry, 2> layoutEntries;
+    layoutEntries[0].binding = 0;
+    layoutEntries[0].visibility = wgpu::ShaderStage::Vertex | wgpu::ShaderStage::Fragment;
+    layoutEntries[0].buffer.type = wgpu::BufferBindingType::Uniform;
+    layoutEntries[0].buffer.hasDynamicOffset = true;
+    layoutEntries[0].buffer.minBindingSize = desc.uniformSize;
+    layoutEntries[1].binding = 1;
+    layoutEntries[1].visibility = wgpu::ShaderStage::Vertex;
+    layoutEntries[1].buffer.type = wgpu::BufferBindingType::ReadOnlyStorage;
+    const std::size_t entryCount = desc.storage ? 2 : 1;
     wgpu::BindGroupLayoutDescriptor layoutDescriptor;
-    layoutDescriptor.entryCount = 1;
-    layoutDescriptor.entries = &layoutEntry;
+    layoutDescriptor.entryCount = entryCount;
+    layoutDescriptor.entries = layoutEntries.data();
     const wgpu::BindGroupLayout bindLayout = Gpu().CreateBindGroupLayout(&layoutDescriptor);
 
-    wgpu::BindGroupEntry bindEntry;
-    bindEntry.binding = 0;
-    bindEntry.buffer = uniformRing_;
-    bindEntry.size = desc.uniformSize;
+    std::array<wgpu::BindGroupEntry, 2> bindEntries;
+    bindEntries[0].binding = 0;
+    bindEntries[0].buffer = uniformRing_;
+    bindEntries[0].size = desc.uniformSize;
+    bindEntries[1].binding = 1;
+    bindEntries[1].buffer = storageRing_;
     wgpu::BindGroupDescriptor bindDescriptor;
     bindDescriptor.layout = bindLayout;
-    bindDescriptor.entryCount = 1;
-    bindDescriptor.entries = &bindEntry;
+    bindDescriptor.entryCount = entryCount;
+    bindDescriptor.entries = bindEntries.data();
 
     std::vector<wgpu::BindGroupLayout> groupLayouts{bindLayout};
     if (!desc.textures.empty()) {
@@ -499,8 +514,8 @@ Result<PipelineHandle> WebGpuDevice::CreatePipeline(const PipelineDesc& desc) {
     pipelineLayout.bindGroupLayoutCount = groupLayouts.size();
     pipelineLayout.bindGroupLayouts = groupLayouts.data();
 
-    std::array<std::vector<wgpu::VertexAttribute>, 2> attributes;
-    std::array<wgpu::VertexBufferLayout, 2> vertexLayouts;
+    std::array<std::vector<wgpu::VertexAttribute>, kMaxStreams> attributes;
+    std::array<wgpu::VertexBufferLayout, kMaxStreams> vertexLayouts;
     for (std::size_t i = 0; i < desc.streams.size(); ++i) {
         for (const VertexAttribute& attribute : desc.streams[i].attributes) {
             wgpu::VertexAttribute converted;
@@ -628,6 +643,7 @@ Result<void> WebGpuDevice::BeginFrame() {
     CreateFrameResources();
     uniformStaging_.clear();
     vertexStaging_.clear();
+    storageStaging_.clear();
     measuring_ = timestamps_ && !state_->readbackBusy;
     firstPass_ = true;
     encoder_ = Gpu().CreateCommandEncoder();
@@ -654,6 +670,10 @@ Result<TransientSlice> WebGpuDevice::PushUniforms(std::span<const std::byte> dat
 
 Result<TransientSlice> WebGpuDevice::PushVertices(std::span<const std::byte> data) {
     return Push(vertexStaging_, data, 4, kTransientVertexBudgetBytes);
+}
+
+Result<TransientSlice> WebGpuDevice::PushStorage(std::span<const std::byte> data) {
+    return Push(storageStaging_, data, 16, kStorageBudgetBytes);
 }
 
 Result<void> WebGpuDevice::BeginPass(const PassDesc& pass) {
@@ -782,6 +802,9 @@ void WebGpuDevice::EndFrame() {
     }
     if (!vertexStaging_.empty()) {
         queue.WriteBuffer(vertexRing_, 0, vertexStaging_.data(), vertexStaging_.size());
+    }
+    if (!storageStaging_.empty()) {
+        queue.WriteBuffer(storageRing_, 0, storageStaging_.data(), storageStaging_.size());
     }
     const wgpu::CommandBuffer commands = encoder_.Finish();
     encoder_ = nullptr;

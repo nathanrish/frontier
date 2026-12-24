@@ -49,6 +49,7 @@ Settings go in the URL, for example `?hour=21&weather=storm`. The most useful:
 | `weather` | `auto` (default), `clear`, `cloudy`, `rain`, `storm`, `fog` |
 | `camera` | `follow` (default), or `fly` for a free camera without the game |
 | `fresh=1` | Ignore the saved game |
+| `figures=1` | Draw people as plain jointed figures, to test skeletons |
 | `scans=0` | Leave out the scanned images and use computed patterns |
 | `hud=1` | Show performance figures. F3 switches them while playing |
 

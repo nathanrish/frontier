@@ -47,7 +47,11 @@ Game::Game(const RuntimeConfig& config, Logger& logger)
       field_(std::make_shared<const TerrainField>()), town_(BuildSettlement(*field_)),
       buildingBounds_(town_.buildings.ComputeBounds()), wagonBounds_(town_.wagon.ComputeBounds()),
       view_(field_), creatures_(field_, town_), weather_(config.weather), quest_(town_),
-      look_(PlayerLook()), hour_(config.startHour) {}
+      look_(PlayerLook()), hour_(config.startHour) {
+    if (config.figures) {
+        figure_.emplace();
+    }
+}
 
 void Game::OnStart() {
     camera_.nearPlane = 0.2F;
@@ -393,6 +397,13 @@ Result<void> Game::OnGraphicsReady(Renderer& renderer) {
     if (auto done = upload("wagon", town_.wagon, meshes_.wagon); !done) {
         return done;
     }
+    if (figure_) {
+        const auto mesh = renderer.CreateSkinnedMesh("figure", figure_->Mesh(), figure_->Skin());
+        if (!mesh) {
+            return std::unexpected(mesh.error());
+        }
+        meshes_.figure = *mesh;
+    }
     const std::array identity{Instance{}};
     const auto instances = renderer.CreateInstances(identity);
     if (!instances) {
@@ -460,7 +471,8 @@ void Game::OnStream(Renderer& renderer, JobSystem& jobs, const QualitySettings& 
 
 void Game::DrawActors(float alpha) {
     const auto seconds = static_cast<float>(std::fmod(seconds_, 3600.0));
-    creatures_.Draw(draws_, camera_.position, alpha, seconds);
+    people_.clear();
+    creatures_.Draw(draws_, people_, camera_.position, alpha, seconds);
     if (flying_ || !player_ || !horse_) {
         return;
     }
@@ -473,17 +485,36 @@ void Game::DrawActors(float alpha) {
                             .saddled = true};
     DrawAnimal(draws_, horsePose, Species::Horse, kHorseCoat, gait);
     if (mounted_) {
-        DrawHuman(draws_, horsePose * SaddleSeat(gait), look_,
-                  {.seconds = seconds, .riding = true});
+        people_.push_back(
+            {horsePose * SaddleSeat(gait), look_, {.seconds = seconds, .riding = true}});
     } else {
         const Motion player = player_->At(alpha);
-        DrawHuman(draws_, {player.position, YawRotation(player.yaw)}, look_,
-                  {.phase = player_->PhaseAt(alpha),
-                   .stride = player_->Stride(),
-                   .airborne = player_->Airborne(),
-                   .swimming = player_->SwimBlend(),
-                   .seconds = seconds});
+        people_.push_back({{player.position, YawRotation(player.yaw)},
+                           look_,
+                           {.phase = player_->PhaseAt(alpha),
+                            .stride = player_->Stride(),
+                            .airborne = player_->Airborne(),
+                            .swimming = player_->SwimBlend(),
+                            .seconds = seconds}});
     }
+}
+
+void Game::DrawPeople(RenderScene& scene) {
+    if (!figure_) {
+        for (const HumanDraw& person : people_) {
+            DrawHuman(draws_, person.root, person.look, person.motion);
+        }
+        return;
+    }
+    SkinnedBatch batch{.mesh = meshes_.figure};
+    for (const HumanDraw& person : people_) {
+        Instance instance{.position = person.root.position, .scale = Vec3{person.look.height}};
+        instance.SetRotation(person.root.rotation);
+        instance.tint = PackColor(person.look.shirt, 1.0F);
+        batch.instances.push_back(instance);
+        figure_->Animate(person.motion, batch.joints);
+    }
+    scene.bodies.push_back(std::move(batch));
 }
 
 void Game::DrawRain(const Vec3& eye) {
@@ -593,6 +624,7 @@ void Game::OnExtract(double alpha, RenderScene& scene) {
 
     draws_.Clear();
     DrawActors(blend);
+    DrawPeople(scene);
     DrawRain(camera_.position);
     DrawBirds();
     const auto time = static_cast<float>(std::fmod(seconds_, 1000.0));

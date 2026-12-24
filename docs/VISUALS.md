@@ -20,7 +20,7 @@ Surfaces now look real up close, but shapes do not. People look like mannequins,
 
 | Rank | Step | Why here | Main cost |
 | --- | --- | --- | --- |
-| 2 | People: realistic bodies, clothes and recorded movement | The mannequins are the first thing a viewer notices | Model loading, skinned meshes and animation blending |
+| 2 | People: realistic bodies, clothes and recorded movement | The mannequins are the first thing a viewer notices | Model loading. Skinned meshes and animation blending are done ([ADR-026](adr/026-skeletons-and-skinning.md)) |
 | 3 | Better trees: natural crown shapes, and images of trees for the distance | Leaves are real now, but outlines are not | Modelling time; most library trees are far too heavy |
 | 4 | Lighting from a photographed sky, and temporal anti-aliasing | Ties scanned surfaces together and stops shimmer | Graphics time |
 | 5 | Horse with a real gait | On screen for most of the game | Finding one that is both free and good |

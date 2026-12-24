@@ -3,6 +3,7 @@
 #include "frontier/core/error.h"
 #include "frontier/core/math.h"
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -46,6 +47,13 @@ struct Vertex {
     std::uint32_t uv{0}; ///< Unorm16x2. Only scanned surfaces use it.
 };
 static_assert(sizeof(Vertex) == 24);
+
+/// Which joints of a skeleton move a vertex, and how much each counts.
+struct SkinVertex {
+    std::array<std::uint8_t, 4> joints{};
+    std::array<std::uint8_t, 4> weights{255, 0, 0, 0}; ///< Add up to 255.
+};
+static_assert(sizeof(SkinVertex) == 8);
 
 /// Placement of one copy of a mesh.
 struct Instance {

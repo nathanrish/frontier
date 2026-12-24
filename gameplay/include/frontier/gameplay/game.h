@@ -2,6 +2,7 @@
 
 #include "frontier/gameplay/collision.h"
 #include "frontier/gameplay/creatures.h"
+#include "frontier/gameplay/figure.h"
 #include "frontier/gameplay/models.h"
 #include "frontier/gameplay/player.h"
 #include "frontier/gameplay/quest.h"
@@ -90,6 +91,7 @@ private:
         MeshHandle buildings;
         MeshHandle windows;
         MeshHandle wagon;
+        MeshHandle figure;
         InstancesHandle identity;
     };
 
@@ -105,6 +107,8 @@ private:
     void Say(std::string_view speaker, std::string_view text, float seconds);
     [[nodiscard]] MoveIntent Intent() const;
     void DrawActors(float alpha);
+    /// Draws everyone in people_, in the style the settings ask for.
+    void DrawPeople(RenderScene& scene);
     void DrawRain(const Vec3& eye);
     void DrawBirds();
     [[nodiscard]] Result<void> UseScans(Renderer& renderer);
@@ -126,6 +130,8 @@ private:
     Quest quest_;
     std::vector<Loose> loose_;
     HumanLook look_;
+    std::optional<Figure> figure_; ///< Only with the `figures` setting.
+    std::vector<HumanDraw> people_;
 
     Camera camera_;
     FollowCamera follow_;

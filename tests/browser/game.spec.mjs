@@ -1,6 +1,6 @@
 // Plays the game through the page, with real key presses and clicks.
 import { expect, test } from '@playwright/test';
-import { open, placePlayer, software, status, telemetry } from './helpers.mjs';
+import { open, placePlayer, software, status, telemetry, waitForFrames } from './helpers.mjs';
 
 const PLAY = 'hour=10&weather=clear';
 const canvasClick = (page) => page.mouse.click(200, 120);
@@ -77,6 +77,20 @@ test('talks, mounts, rides, and continues after a reload', async ({ page }) => {
   await expect(page.locator('#title')).toBeVisible();
   await expect(page.locator('#start')).toHaveText('Start');
   await expect.poll(async () => (await status(page)).stage).toBe(0);
+  expect(problems).toEqual([]);
+});
+
+test('draws people bent by their skeletons', async ({ page }) => {
+  const { problems } = await open(page, `${PLAY}&figures=1`);
+  await page.locator('#start').click();
+  await page.keyboard.down('KeyW');
+  await expect.poll(async () => (await status(page)).speed).toBeGreaterThan(1);
+  await page.keyboard.up('KeyW');
+  await page.evaluate(() => globalThis.frontier.simulateDeviceLoss());
+  await expect.poll(async () => (await telemetry(page)).deviceRecoveries).toBe(1);
+  const { frames } = await telemetry(page);
+  await waitForFrames(page, frames + 3);
+  expect((await telemetry(page)).gpuErrors).toBe(0);
   expect(problems).toEqual([]);
 });
 

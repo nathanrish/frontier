@@ -58,7 +58,17 @@ struct TextureBinding {
     TextureSlot slot{TextureSlot::Color};
 };
 
-enum class VertexFormat : std::uint8_t { Float32x3, Float32x4, Unorm8x4, Snorm8x4, Unorm16x2 };
+enum class VertexFormat : std::uint8_t {
+    Float32x3,
+    Float32x4,
+    Unorm8x4,
+    Snorm8x4,
+    Unorm16x2,
+    Uint8x4,
+    Uint32
+};
+
+inline constexpr std::size_t kMaxStreams = 3;
 
 struct VertexAttribute {
     VertexFormat format{VertexFormat::Float32x3};
@@ -81,11 +91,12 @@ struct PipelineDesc {
     std::string_view wgsl;
     std::string_view vertexEntry{"vs_main"};
     std::string_view fragmentEntry{"fs_main"}; ///< Ignored when color is None, unless cutout.
-    std::span<const VertexStream> streams;     ///< At most 2.
+    std::span<const VertexStream> streams;     ///< At most kMaxStreams.
     std::span<const TextureSlot> textures;
     std::uint32_t uniformSize{0};
     ColorTarget color{ColorTarget::Hdr};
     DepthMode depth{DepthMode::TestAndWrite};
+    bool storage{false}; ///< Vertex shaders read this frame's storage from group 0, binding 1.
     bool cullBack{true};
     bool alphaBlend{false};
     bool cutout{false};     ///< Runs the fragment entry without a colour target, to discard.
@@ -116,7 +127,7 @@ struct DrawDesc {
     PipelineHandle pipeline;
     TransientSlice uniforms;
     TextureSetHandle textures; ///< Required when the pipeline declares textures.
-    std::array<StreamBinding, 2> streams{};
+    std::array<StreamBinding, kMaxStreams> streams{};
     BufferHandle indices;   ///< 32-bit indices; invalid for a non-indexed draw.
     std::uint32_t count{0}; ///< Indices, or vertices for a non-indexed draw.
     std::uint32_t instances{1};
@@ -175,6 +186,8 @@ public:
     [[nodiscard]] virtual Result<void> BeginFrame() = 0;
     [[nodiscard]] virtual Result<TransientSlice> PushUniforms(std::span<const std::byte> data) = 0;
     [[nodiscard]] virtual Result<TransientSlice> PushVertices(std::span<const std::byte> data) = 0;
+    /// Offsets are multiples of 16 bytes into one array that every shader sees whole.
+    [[nodiscard]] virtual Result<TransientSlice> PushStorage(std::span<const std::byte> data) = 0;
     [[nodiscard]] virtual Result<void> BeginPass(const PassDesc& pass) = 0;
     virtual void SetViewport(std::uint32_t x, std::uint32_t y, std::uint32_t width,
                              std::uint32_t height) = 0;
@@ -220,5 +233,6 @@ using DeviceFactory = std::function<std::unique_ptr<IDevice>()>;
 
 inline constexpr std::uint32_t kUniformBudgetBytes = 128U * 1024U;
 inline constexpr std::uint32_t kTransientVertexBudgetBytes = 4U * 1024U * 1024U;
+inline constexpr std::uint32_t kStorageBudgetBytes = 1024U * 1024U;
 
 } // namespace frontier::rhi

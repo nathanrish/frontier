@@ -5,6 +5,7 @@
 #include "frontier/graphics/mesh.h"
 #include "frontier/graphics/quality.h"
 #include "frontier/graphics/rhi.h"
+#include "frontier/graphics/skeleton.h"
 
 #include <array>
 #include <cstdint>
@@ -87,6 +88,14 @@ struct DynamicBatch {
     bool castsShadow{true};
 };
 
+/// Copies of a mesh made with CreateSkinnedMesh, each bent by its own pose.
+struct SkinnedBatch {
+    MeshHandle mesh;
+    std::vector<Instance> instances;
+    std::vector<JointMatrix> joints; ///< All of the first instance, then of the second, and so on.
+    bool castsShadow{true};
+};
+
 /// Plain data extracted from the simulation. The renderer never reads world state directly.
 struct RenderScene {
     Camera camera;
@@ -94,12 +103,14 @@ struct RenderScene {
     float farTerrainRadius{0.0F}; ///< FarTerrain is hidden within this distance of the camera.
     std::vector<StaticDraw> statics;
     std::vector<DynamicBatch> dynamics;
+    std::vector<SkinnedBatch> bodies;
     std::vector<PointLight> lights; ///< The nearest kMaxPointLights to the camera are used.
 
     void Clear() {
         lights.clear();
         statics.clear();
         dynamics.clear();
+        bodies.clear();
     }
 };
 
@@ -132,6 +143,9 @@ public:
 
     /// Mesh indices may be empty for terrain, which uses the shared lists.
     [[nodiscard]] Result<MeshHandle> CreateMesh(std::string_view label, const MeshData& mesh);
+    /// One skin entry per vertex. Only drawn as part of a SkinnedBatch.
+    [[nodiscard]] Result<MeshHandle> CreateSkinnedMesh(std::string_view label, const MeshData& mesh,
+                                                       std::span<const SkinVertex> skin);
     [[nodiscard]] Result<InstancesHandle> CreateInstances(std::span<const Instance> instances);
     void Destroy(MeshHandle handle);
     void Destroy(InstancesHandle handle);
@@ -151,6 +165,7 @@ private:
 
     struct Mesh {
         rhi::BufferHandle vertices;
+        rhi::BufferHandle skin; ///< Only for skinned meshes.
         rhi::BufferHandle indices;
         std::uint32_t indexCount{0};
     };
@@ -197,6 +212,8 @@ private:
                                           rhi::TransientSlice uniforms,
                                           rhi::TextureSetHandle textures);
     [[nodiscard]] Result<void> DrawLightEffects(rhi::TransientSlice uniforms);
+    /// Uploads what moves this frame into batches_ and bodies_.
+    [[nodiscard]] Result<void> PrepareBatches(const RenderScene& scene);
     [[nodiscard]] std::array<Mat4, kCascades> CascadeMatrices(const RenderScene& scene) const;
     [[nodiscard]] Result<void> DrawShadows(const RenderScene& scene,
                                            const std::array<Cascade, kCascades>& cascades);
@@ -205,8 +222,10 @@ private:
     [[nodiscard]] Result<void> DrawStatic(const StaticDraw& draw, rhi::PipelineHandle pipeline,
                                           rhi::TransientSlice uniforms,
                                           rhi::TextureSetHandle textures);
-    [[nodiscard]] Result<void> DrawBatches(rhi::PipelineHandle pipeline,
-                                           rhi::TransientSlice uniforms, bool shadow);
+    /// Everything prepared by PrepareBatches.
+    [[nodiscard]] Result<void> DrawMoving(rhi::TransientSlice uniforms, bool shadow);
+    [[nodiscard]] Result<void> DrawBatch(const PreparedBatch& batch, rhi::PipelineHandle pipeline,
+                                         rhi::TransientSlice uniforms, bool shadow);
 
     rhi::IDevice& device_;
     HandlePool<Mesh, GpuMeshTag> meshes_;
@@ -219,6 +238,7 @@ private:
     rhi::PipelineHandle farTerrain_;
     rhi::PipelineHandle object_;
     rhi::PipelineHandle foliage_;
+    rhi::PipelineHandle skinned_;
     rhi::PipelineHandle sky_;
     rhi::PipelineHandle water_;
     rhi::PipelineHandle post_;
@@ -231,6 +251,7 @@ private:
     rhi::PipelineHandle shadowObject_;
     rhi::PipelineHandle shadowFoliage_;
     rhi::PipelineHandle shadowCutout_;
+    rhi::PipelineHandle shadowSkinned_;
 
     Target sceneColor_;
     Target lightRaw_;
@@ -258,6 +279,7 @@ private:
     std::uint32_t atlasSize_{0};
     std::array<float, kCascades> cascadeEnds_{};
     std::vector<PreparedBatch> batches_;
+    std::vector<PreparedBatch> bodies_;
     std::vector<const StaticDraw*> ordered_;
     RenderStats stats_;
 };

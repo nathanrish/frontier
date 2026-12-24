@@ -8,6 +8,7 @@ add_executable(frontier_tests
     graphics_test.cpp
     jobs_test.cpp
     physics_test.cpp
+    skeleton_test.cpp
     world_test.cpp)
 target_link_libraries(frontier_tests PRIVATE frontier_gameplay frontier_native GTest::gtest_main)
 frontier_copy_sanitizer_runtime(frontier_tests)

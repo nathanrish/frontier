@@ -297,7 +297,8 @@ void Creatures::Step(const Presence& player, double hour, const PhysicsWorld& ph
     });
 }
 
-void Creatures::Draw(DrawList& list, const Vec3& eye, float alpha, float seconds) const {
+void Creatures::Draw(DrawList& list, std::vector<HumanDraw>& people, const Vec3& eye, float alpha,
+                     float seconds) const {
     constexpr Vec3 kCoat{0.270F, 0.170F, 0.095F};
     world_.Each<Animal, Placement>([&](Entity entity, Animal& animal, Placement& placement) {
         const Motion motion = Blend(placement.previous, placement.current, alpha);
@@ -334,11 +335,12 @@ void Creatures::Draw(DrawList& list, const Vec3& eye, float alpha, float seconds
             return;
         }
         const float offset = static_cast<float>(static_cast<std::uint32_t>(entity.id) % 31U);
-        DrawHuman(list, {motion.position, YawRotation(motion.yaw)}, person.look,
-                  {.phase = std::lerp(person.previousPhase, person.phase, alpha),
-                   .stride = person.speed / 1.6F,
-                   .talking = std::min(person.talk, 1.0F),
-                   .seconds = seconds + offset});
+        people.push_back({{motion.position, YawRotation(motion.yaw)},
+                          person.look,
+                          {.phase = std::lerp(person.previousPhase, person.phase, alpha),
+                           .stride = person.speed / 1.6F,
+                           .talking = std::min(person.talk, 1.0F),
+                           .seconds = seconds + offset}});
     });
 }
 

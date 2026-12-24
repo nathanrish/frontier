@@ -35,6 +35,7 @@ public:
     [[nodiscard]] Result<void> BeginFrame() override;
     [[nodiscard]] Result<TransientSlice> PushUniforms(std::span<const std::byte> data) override;
     [[nodiscard]] Result<TransientSlice> PushVertices(std::span<const std::byte> data) override;
+    [[nodiscard]] Result<TransientSlice> PushStorage(std::span<const std::byte> data) override;
     [[nodiscard]] Result<void> BeginPass(const PassDesc& pass) override;
     void SetViewport(std::uint32_t x, std::uint32_t y, std::uint32_t width,
                      std::uint32_t height) override;
@@ -57,10 +58,14 @@ private:
         std::uint32_t mips;
         std::uint64_t bytes;
     };
+    struct Stream {
+        std::uint32_t stride;
+        bool perInstance;
+    };
     struct Pipeline {
         std::uint32_t uniformSize;
         std::vector<TextureSlot> textures;
-        std::vector<std::uint32_t> strides;
+        std::vector<Stream> streams;
         ColorTarget color;
         DepthMode depth;
     };
@@ -76,6 +81,7 @@ private:
     SurfaceExtent surface_;
     std::uint32_t uniformBytes_{0};
     std::uint32_t vertexBytes_{0};
+    std::uint32_t storageBytes_{0};
     bool inFrame_{false};
     bool inPass_{false};
     ColorTarget passColor_{ColorTarget::None};

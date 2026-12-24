@@ -126,6 +126,11 @@ Result<RuntimeConfig> ParseConfig(std::span<const std::string_view> arguments) {
                 return std::unexpected(Invalid(original, "fresh must be 0 or 1"));
             }
             config.freshStart = *number > 0.0;
+        } else if (key == "figures") {
+            if (!integral || *number > 1.0) {
+                return std::unexpected(Invalid(original, "figures must be 0 or 1"));
+            }
+            config.figures = *number > 0.0;
         } else {
             return std::unexpected(Invalid(original, "unknown setting"));
         }

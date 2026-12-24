@@ -5,6 +5,8 @@ set(FRONTIER_SHADERS
     "kMesh=common,lighting,scans,mesh,mesh_shading"
     "kShadow=common,mesh"
     "kShadowCutout=common,mesh,shadow_cutout"
+    "kSkinned=common,lighting,scans,mesh,mesh_shading,skin"
+    "kShadowSkinned=common,mesh,skin"
     "kSky=common,sky"
     "kWater=common,lighting,water"
     "kLight=common,lighting,screen,light_probe"
@@ -37,7 +39,8 @@ add_library(frontier_graphics STATIC
     src/mesh.cpp
     src/null_device.cpp
     src/quality.cpp
-    src/renderer.cpp)
+    src/renderer.cpp
+    src/skeleton.cpp)
 target_include_directories(frontier_graphics
     PUBLIC include
     PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/generated)

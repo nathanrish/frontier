@@ -1,6 +1,7 @@
 add_library(frontier_gameplay STATIC
     src/collision.cpp
     src/creatures.cpp
+    src/figure.cpp
     src/fly_camera.cpp
     src/game.cpp
     src/models.cpp

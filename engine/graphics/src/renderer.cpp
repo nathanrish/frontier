@@ -6,6 +6,8 @@
 #include <bit>
 #include <cmath>
 #include <cstddef>
+#include <string>
+#include <tuple>
 
 namespace frontier {
 
@@ -52,6 +54,20 @@ constexpr std::array kInstanceAttributes{
     rhi::VertexAttribute{rhi::VertexFormat::Float32x4, offsetof(Instance, rotation), 5},
     rhi::VertexAttribute{rhi::VertexFormat::Unorm8x4, offsetof(Instance, tint), 6}};
 
+/// An instance with the place of its joints in the frame's storage. See shaders/skin.wgsl.
+struct SkinnedInstance {
+    Instance instance;
+    std::uint32_t firstRow{0};
+};
+static_assert(sizeof(SkinnedInstance) == 48);
+
+constexpr std::array kSkinnedInstanceAttributes{
+    kInstanceAttributes[0], kInstanceAttributes[1], kInstanceAttributes[2], kInstanceAttributes[3],
+    rhi::VertexAttribute{rhi::VertexFormat::Uint32, offsetof(SkinnedInstance, firstRow), 10}};
+constexpr std::array kSkinAttributes{
+    rhi::VertexAttribute{rhi::VertexFormat::Uint8x4, offsetof(SkinVertex, joints), 8},
+    rhi::VertexAttribute{rhi::VertexFormat::Unorm8x4, offsetof(SkinVertex, weights), 9}};
+
 constexpr float kBloomShare = 0.07F;
 
 SurfaceExtent Shrink(SurfaceExtent extent, std::uint32_t by) {
@@ -90,7 +106,7 @@ Renderer::~Renderer() {
     for (const rhi::PipelineHandle pipeline :
          {terrain_, farTerrain_, object_, foliage_, sky_, water_, post_, light_, lightBlur_,
           compose_, bloomDown_, bloomUp_, shadowTerrain_, shadowObject_, shadowFoliage_,
-          shadowCutout_}) {
+          shadowCutout_, skinned_, shadowSkinned_}) {
         device_.Destroy(pipeline);
     }
 }
@@ -207,6 +223,9 @@ Result<void> Renderer::SetScan(std::uint32_t layer, std::span<const std::byte> c
 Result<void> Renderer::CreatePipelines() {
     const std::array instanced{rhi::VertexStream{sizeof(Vertex), false, kVertexAttributes},
                                rhi::VertexStream{sizeof(Instance), true, kInstanceAttributes}};
+    const std::array skinnedStreams{
+        instanced[0], rhi::VertexStream{sizeof(SkinnedInstance), true, kSkinnedInstanceAttributes},
+        rhi::VertexStream{sizeof(SkinVertex), false, kSkinAttributes}};
     const std::span<const rhi::VertexStream> single(instanced.data(), 1);
     static constexpr std::array kShadowSlot{rhi::TextureSlot::ShadowMap};
     static constexpr std::array kSurfaceSlots{
@@ -234,6 +253,12 @@ Result<void> Renderer::CreatePipelines() {
     object.label = "object";
     object.wgsl = shaders::kMesh;
     object.streams = instanced;
+    rhi::PipelineDesc skinned = object;
+    skinned.label = "skinned";
+    skinned.wgsl = shaders::kSkinned;
+    skinned.vertexEntry = "vs_skinned";
+    skinned.streams = skinnedStreams;
+    skinned.storage = true;
     rhi::PipelineDesc foliage = object;
     foliage.label = "foliage";
     foliage.fragmentEntry = "fs_foliage";
@@ -293,6 +318,12 @@ Result<void> Renderer::CreatePipelines() {
                                    .uniformSize = sizeof(FrameUniforms),
                                    .color = rhi::ColorTarget::None,
                                    .shadowBias = true};
+    rhi::PipelineDesc shadowSkinned = shadowObject;
+    shadowSkinned.label = "shadow-skinned";
+    shadowSkinned.wgsl = shaders::kShadowSkinned;
+    shadowSkinned.vertexEntry = "vs_skinned_shadow";
+    shadowSkinned.streams = skinnedStreams;
+    shadowSkinned.storage = true;
     rhi::PipelineDesc shadowFoliage = shadowObject;
     shadowFoliage.label = "shadow-foliage";
     shadowFoliage.cullBack = false;
@@ -314,12 +345,13 @@ Result<void> Renderer::CreatePipelines() {
     };
     for (const Request& request :
          {Request{&terrain_, &terrain}, Request{&farTerrain_, &farTerrain},
-          Request{&object_, &object}, Request{&foliage_, &foliage}, Request{&water_, &water},
-          Request{&sky_, &sky}, Request{&post_, &post}, Request{&light_, &light},
-          Request{&lightBlur_, &lightBlur}, Request{&compose_, &compose},
+          Request{&object_, &object}, Request{&foliage_, &foliage}, Request{&skinned_, &skinned},
+          Request{&water_, &water}, Request{&sky_, &sky}, Request{&post_, &post},
+          Request{&light_, &light}, Request{&lightBlur_, &lightBlur}, Request{&compose_, &compose},
           Request{&bloomDown_, &bloomDown}, Request{&bloomUp_, &bloomUp},
           Request{&shadowObject_, &shadowObject}, Request{&shadowFoliage_, &shadowFoliage},
-          Request{&shadowCutout_, &shadowCutout}, Request{&shadowTerrain_, &shadowTerrain}}) {
+          Request{&shadowCutout_, &shadowCutout}, Request{&shadowTerrain_, &shadowTerrain},
+          Request{&shadowSkinned_, &shadowSkinned}}) {
         const auto pipeline = device_.CreatePipeline(*request.desc);
         if (!pipeline) {
             return std::unexpected(pipeline.error());
@@ -529,6 +561,30 @@ Result<MeshHandle> Renderer::CreateMesh(std::string_view label, const MeshData& 
     return handle;
 }
 
+Result<MeshHandle> Renderer::CreateSkinnedMesh(std::string_view label, const MeshData& mesh,
+                                               std::span<const SkinVertex> skin) {
+    if (skin.size() != mesh.vertices.size()) {
+        return std::unexpected(Error{.code = ErrorCode::InvalidArgument,
+                                     .subsystem = "renderer",
+                                     .message = "skin does not match the mesh",
+                                     .recoverability = Recoverability::Recoverable,
+                                     .resource = std::string(label),
+                                     .context = {}});
+    }
+    const auto buffer = device_.CreateBuffer(
+        {.label = label, .usage = rhi::BufferUsage::Vertex, .data = std::as_bytes(skin)});
+    if (!buffer) {
+        return std::unexpected(buffer.error());
+    }
+    const auto handle = CreateMesh(label, mesh);
+    if (!handle) {
+        device_.Destroy(*buffer);
+        return handle;
+    }
+    meshes_.Get(*handle)->skin = *buffer;
+    return handle;
+}
+
 Result<InstancesHandle> Renderer::CreateInstances(std::span<const Instance> instances) {
     const auto buffer = device_.CreateBuffer({.label = "instances",
                                               .usage = rhi::BufferUsage::Vertex,
@@ -545,6 +601,7 @@ void Renderer::Destroy(MeshHandle handle) {
     if (const Mesh* mesh = meshes_.Get(handle)) {
         device_.Destroy(mesh->vertices);
         device_.Destroy(mesh->indices);
+        device_.Destroy(mesh->skin);
         meshes_.Remove(handle);
         std::erase(liveMeshes_, handle);
     }
@@ -617,29 +674,41 @@ Result<void> Renderer::DrawStatic(const StaticDraw& draw, rhi::PipelineHandle pi
     return device_.Draw(desc);
 }
 
-Result<void> Renderer::DrawBatches(rhi::PipelineHandle pipeline, rhi::TransientSlice uniforms,
-                                   bool shadow) {
+Result<void> Renderer::DrawMoving(rhi::TransientSlice uniforms, bool shadow) {
     for (const PreparedBatch& batch : batches_) {
-        const Mesh* mesh = meshes_.Get(batch.mesh);
-        if (mesh == nullptr || (shadow && !batch.castsShadow)) {
-            continue;
+        if (auto drawn = DrawBatch(batch, shadow ? shadowObject_ : object_, uniforms, shadow);
+            !drawn) {
+            return drawn;
         }
-        rhi::DrawDesc desc{.pipeline = pipeline,
-                           .uniforms = uniforms,
-                           .textures = shadow ? rhi::TextureSetHandle{} : surfaceSet_,
-                           .indices = mesh->indices,
-                           .count = mesh->indexCount,
-                           .instances = batch.count};
-        desc.streams[0].buffer = mesh->vertices;
-        desc.streams[1].transient = batch.instances;
-        ++stats_.drawCalls;
-        stats_.triangles += desc.count / 3 * desc.instances;
-        stats_.instances += desc.instances;
-        if (auto drawn = device_.Draw(desc); !drawn) {
+    }
+    for (const PreparedBatch& batch : bodies_) {
+        if (auto drawn = DrawBatch(batch, shadow ? shadowSkinned_ : skinned_, uniforms, shadow);
+            !drawn) {
             return drawn;
         }
     }
     return {};
+}
+
+Result<void> Renderer::DrawBatch(const PreparedBatch& batch, rhi::PipelineHandle pipeline,
+                                 rhi::TransientSlice uniforms, bool shadow) {
+    const Mesh* mesh = meshes_.Get(batch.mesh);
+    if (mesh == nullptr || (shadow && !batch.castsShadow)) {
+        return {};
+    }
+    rhi::DrawDesc desc{.pipeline = pipeline,
+                       .uniforms = uniforms,
+                       .textures = shadow ? rhi::TextureSetHandle{} : surfaceSet_,
+                       .indices = mesh->indices,
+                       .count = mesh->indexCount,
+                       .instances = batch.count};
+    desc.streams[0].buffer = mesh->vertices;
+    desc.streams[1].transient = batch.instances;
+    desc.streams[2].buffer = mesh->skin;
+    ++stats_.drawCalls;
+    stats_.triangles += desc.count / 3 * desc.instances;
+    stats_.instances += desc.instances;
+    return device_.Draw(desc);
 }
 
 Result<void> Renderer::DrawShadows(const RenderScene& scene,
@@ -673,7 +742,7 @@ Result<void> Renderer::DrawShadows(const RenderScene& scene,
                 return drawn;
             }
         }
-        if (auto drawn = DrawBatches(shadowObject_, cascades[i].uniforms, true); !drawn) {
+        if (auto drawn = DrawMoving(cascades[i].uniforms, true); !drawn) {
             return drawn;
         }
     }
@@ -691,7 +760,7 @@ Result<void> Renderer::DrawScene(const RenderScene& scene, const Mat4& viewProje
         return begun;
     }
     const Frustum view(viewProjection);
-    if (auto drawn = DrawBatches(object_, uniforms, false); !drawn) {
+    if (auto drawn = DrawMoving(uniforms, false); !drawn) {
         return drawn;
     }
     for (const Material material :
@@ -789,6 +858,56 @@ Result<void> Renderer::DrawLightEffects(rhi::TransientSlice uniforms) {
     return {};
 }
 
+Result<void> Renderer::PrepareBatches(const RenderScene& scene) {
+    batches_.clear();
+    for (const DynamicBatch& batch : scene.dynamics) {
+        if (batch.instances.empty()) {
+            continue;
+        }
+        const auto slice = device_.PushVertices(std::as_bytes(std::span(batch.instances)));
+        if (!slice) {
+            return std::unexpected(slice.error());
+        }
+        batches_.push_back({batch.mesh, *slice, static_cast<std::uint32_t>(batch.instances.size()),
+                            batch.castsShadow});
+    }
+
+    bodies_.clear();
+    std::vector<SkinnedInstance> placed;
+    for (const SkinnedBatch& batch : scene.bodies) {
+        const Mesh* mesh = meshes_.Get(batch.mesh);
+        if (batch.instances.empty() || mesh == nullptr) {
+            continue;
+        }
+        const std::size_t joints = batch.joints.size() / batch.instances.size();
+        if (!mesh->skin || joints == 0 || batch.joints.size() % batch.instances.size() != 0) {
+            return std::unexpected(Error{.code = ErrorCode::InvalidArgument,
+                                         .subsystem = "renderer",
+                                         .message = "body without a skin or without joints",
+                                         .recoverability = Recoverability::Recoverable,
+                                         .resource = {},
+                                         .context = {}});
+        }
+        const auto rows = device_.PushStorage(std::as_bytes(std::span(batch.joints)));
+        if (!rows) {
+            return std::unexpected(rows.error());
+        }
+        placed.clear();
+        std::size_t row = rows->offset / sizeof(Vec4);
+        for (const Instance& instance : batch.instances) {
+            placed.push_back({instance, static_cast<std::uint32_t>(row)});
+            row += joints * std::tuple_size_v<JointMatrix>;
+        }
+        const auto slice = device_.PushVertices(std::as_bytes(std::span(placed)));
+        if (!slice) {
+            return std::unexpected(slice.error());
+        }
+        bodies_.push_back(
+            {batch.mesh, *slice, static_cast<std::uint32_t>(placed.size()), batch.castsShadow});
+    }
+    return {};
+}
+
 Result<RenderStats> Renderer::Render(const RenderScene& scene) {
     stats_ = {};
     if (auto begun = device_.BeginFrame(); !begun) {
@@ -851,19 +970,9 @@ Result<RenderStats> Renderer::Render(const RenderScene& scene) {
         return std::unexpected(post.error());
     }
 
-    batches_.clear();
-    for (const DynamicBatch& batch : scene.dynamics) {
-        if (batch.instances.empty()) {
-            continue;
-        }
-        const auto slice = device_.PushVertices(std::as_bytes(std::span(batch.instances)));
-        if (!slice) {
-            return std::unexpected(slice.error());
-        }
-        batches_.push_back({batch.mesh, *slice, static_cast<std::uint32_t>(batch.instances.size()),
-                            batch.castsShadow});
+    if (auto prepared = PrepareBatches(scene); !prepared) {
+        return std::unexpected(prepared.error());
     }
-
     if (auto drawn = DrawShadows(scene, cascades); !drawn) {
         return std::unexpected(drawn.error());
     }
