@@ -77,6 +77,63 @@ TEST_F(PhysicsTest, DynamicBodyFallsAndRests) {
     EXPECT_EQ(world->Stats().bodies, 1U);
 }
 
+TEST_F(PhysicsTest, BlastThrowsLooseBodiesButNotFixedOnes) {
+    AddGround(0.0F);
+    const auto add = [&](float x, bool fixed) {
+        const auto body = world->AddDynamic({.shape = BoxShape{Vec3{0.4F}},
+                                             .position = {x, 0.4F, 20.0F},
+                                             .mass = 20.0F,
+                                             .fixed = fixed});
+        return body ? *body : BodyHandle{};
+    };
+    const BodyHandle near = add(22.0F, false);
+    const BodyHandle far = add(40.0F, false);
+    const BodyHandle fixed = add(18.0F, true);
+    for (int i = 0; i < 120; ++i) {
+        world->Step(kStep); // Long enough to fall asleep.
+    }
+    world->Blast({20.0F, 0.2F, 20.0F}, 9.0F, 16.0F);
+    EXPECT_GT(world->Velocity(near).x, 3.0F);
+    EXPECT_GT(world->Velocity(near).y, 3.0F);
+    EXPECT_LT(glm::length(world->Velocity(far)), 0.01F);
+    for (int i = 0; i < 60; ++i) {
+        world->Step(kStep);
+    }
+    EXPECT_FLOAT_EQ(world->Transform(fixed)->position.x, 18.0F);
+}
+
+TEST_F(PhysicsTest, RagdollStaysInOnePieceWhenThrown) {
+    AddGround(0.0F);
+    constexpr float kLink = 0.4F;
+    std::vector<RagdollPart> parts;
+    for (int i = 0; i < 4; ++i) {
+        parts.push_back({.parent = i - 1,
+                         .shape = CapsuleShape{0.08F, 0.10F},
+                         .joint = {20.0F, 4.0F - (static_cast<float>(i) * kLink), 20.0F},
+                         .center = {0.0F, -kLink * 0.5F, 0.0F},
+                         .velocity = {4.0F, 0.0F, 0.0F}});
+    }
+    const auto ragdoll = world->AddRagdoll(parts);
+    ASSERT_TRUE(ragdoll.has_value());
+    world->Blast({19.0F, 2.0F, 20.0F}, 9.0F, 20.0F);
+    for (int i = 0; i < 300; ++i) {
+        world->Step(kStep);
+        const auto limbs = world->Limbs(*ragdoll);
+        ASSERT_EQ(limbs.size(), 4U);
+        for (std::size_t j = 1; j < limbs.size(); ++j) {
+            ASSERT_NEAR(glm::distance(limbs[j].position, limbs[j - 1].position), kLink, 0.12F);
+        }
+    }
+    EXPECT_GT(world->Limbs(*ragdoll)[0].position.x, 21.0F);
+    EXPECT_LT(world->Limbs(*ragdoll)[0].position.y, 1.0F);
+    EXPECT_FALSE(world->PartOf(*ragdoll, 9));
+    world->Remove(*ragdoll);
+    EXPECT_TRUE(world->Limbs(*ragdoll).empty());
+    EXPECT_EQ(world->Stats().bodies, 1U);
+    parts[1].parent = 3;
+    EXPECT_FALSE(world->AddRagdoll(parts).has_value());
+}
+
 TEST_F(PhysicsTest, CharacterWalksJumpsAndIsStoppedByWalls) {
     const std::array walls{PlacedShape{BoxShape{{0.5F, 2.0F, 5.0F}}, {30.0F, 2.0F, 20.0F}}};
     AddGround(0.0F, walls);

@@ -640,7 +640,7 @@ void Game::OnExtract(double alpha, RenderScene& scene) {
     const auto blend = static_cast<float>(alpha);
     if (!flying_ && player_ && horse_) {
         const Motion focus = mounted_ ? horse_->At(blend) : player_->At(blend);
-        follow_.Update(camera_, focus.position, mounted_, collision_->Physics(), *field_,
+        follow_.Update(camera_, focus.position, mounted_, false, collision_->Physics(), *field_,
                        frameSeconds_);
     }
     scene.camera = camera_;
