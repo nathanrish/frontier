@@ -137,11 +137,11 @@ test('finds the wagon and brings the mail home', async ({ page }) => {
   expect(problems).toEqual([]);
 });
 
-/** Continues from a save on the road home, just before the ford. */
+/** Continues from a save on the road home, about 10 m before the ambush. At one frame a second the ride is slow. */
 async function openAtFord(page) {
   const { problems } = await open(page, PLAY);
   const fresh = await page.evaluate(() => globalThis.frontier.save());
-  const wanted = { stage: 3, mail: 15, mounted: 1, 'player.x': 345, 'player.z': 30, 'player.yaw': 1.57, 'horse.x': 345, 'horse.z': 30, 'horse.yaw': 1.57 };
+  const wanted = { stage: 3, mail: 15, mounted: 1, 'player.x': 325, 'player.z': 30, 'player.yaw': 1.57, 'horse.x': 325, 'horse.z': 30, 'horse.yaw': 1.57 };
   const text = fresh.split('\n').map((line) => {
     const [key] = line.split('=');
     return key in wanted ? `${key}=${wanted[key]}` : line;
