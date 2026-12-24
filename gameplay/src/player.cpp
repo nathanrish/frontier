@@ -198,7 +198,9 @@ void FollowCamera::Update(Camera& camera, const Vec3& target, bool mounted, bool
     const Vec3 direction = offset / length;
     constexpr float kMargin = 0.30F;
     float allowed = length;
-    if (const auto hit = physics.CastRay(head, direction, length + kMargin)) {
+    // Only scenery counts: a thrown body or a loose barrel must not pull the camera in.
+    if (const auto hit =
+            physics.CastRay(head, direction, length + kMargin, PhysicsWorld::RayTargets::Fixed)) {
         allowed = std::max(hit->distance - kMargin, 0.4F);
     }
     // Move in at once, and back out gently.

@@ -71,8 +71,8 @@ struct DynamicBodyDesc {
     float mass{10.0F};
     float friction{0.6F};
     Vec3 velocity{0.0F};
-    Vec3 spin{0.0F};      ///< Radians a second.
-    bool fixed{false};    ///< Stays where it is until it is removed.
+    Vec3 spin{0.0F};   ///< Radians a second.
+    bool fixed{false}; ///< Stays where it is until it is removed.
 };
 
 /// One limb of a ragdoll. Its shape hangs from the joint it shares with its parent.
@@ -170,9 +170,12 @@ public:
     void Teleport(CharacterHandle handle, const Vec3& position);
     CharacterState Move(CharacterHandle handle, const CharacterMove& move, float stepSeconds);
 
+    /// What a ray can hit: everything, or only what never moves.
+    enum class RayTargets : std::uint8_t { All, Fixed };
     /// Nearest hit along a unit direction.
     [[nodiscard]] std::optional<RayHit> CastRay(const Vec3& origin, const Vec3& direction,
-                                                float maxDistance) const;
+                                                float maxDistance,
+                                                RayTargets targets = RayTargets::All) const;
     void Step(float stepSeconds);
     [[nodiscard]] PhysicsStats Stats() const;
 

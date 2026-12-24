@@ -60,6 +60,21 @@ TEST_F(PhysicsTest, HeightFieldMatchesItsSamplesToTheEdge) {
     EXPECT_FALSE(world->CastRay({80.0F, 50.0F, 5.0F}, {0.0F, -1.0F, 0.0F}, 100.0F).has_value());
 }
 
+TEST_F(PhysicsTest, ARayCanIgnoreLooseBodies) {
+    AddGround(0.0F);
+    const auto crate =
+        world->AddDynamic({.shape = BoxShape{Vec3{0.4F}}, .position = {20.0F, 4.0F, 20.0F}});
+    ASSERT_TRUE(crate.has_value());
+    const Vec3 above{20.0F, 10.0F, 20.0F};
+    const Vec3 down{0.0F, -1.0F, 0.0F};
+    const auto any = world->CastRay(above, down, 50.0F);
+    ASSERT_TRUE(any.has_value());
+    EXPECT_EQ(any->body, *crate);
+    const auto fixed = world->CastRay(above, down, 50.0F, PhysicsWorld::RayTargets::Fixed);
+    ASSERT_TRUE(fixed.has_value());
+    EXPECT_EQ(fixed->body, ground);
+}
+
 TEST_F(PhysicsTest, DynamicBodyFallsAndRests) {
     AddGround(0.0F);
     const auto crate =

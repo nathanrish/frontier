@@ -40,7 +40,7 @@ constexpr JPH::uint kMaxBodies = 4096;
 constexpr JPH::uint kMaxPairs = 8192;
 constexpr JPH::uint kMaxContacts = 4096;
 constexpr JPH::uint kTempBytes = 8U * 1024U * 1024U;
-constexpr float kThin = 0.15F; // Thinner things could pass through the ground within one step.
+constexpr float kThin = 0.15F;     // Thinner things could pass through the ground within one step.
 constexpr float kGravity = -18.0F; // Heavier than real, so jumps feel right.
 
 JPH::Vec3 ToJolt(const Vec3& v) {
@@ -537,10 +537,14 @@ CharacterState PhysicsWorld::Move(CharacterHandle handle, const CharacterMove& m
 }
 
 std::optional<RayHit> PhysicsWorld::CastRay(const Vec3& origin, const Vec3& direction,
-                                            float maxDistance) const {
+                                            float maxDistance, RayTargets targets) const {
     const JPH::RRayCast ray(ToJolt(origin), ToJolt(direction * maxDistance));
     JPH::RayCastResult result;
-    if (!impl_->system.GetNarrowPhaseQuery().CastRay(ray, result)) {
+    const JPH::SpecifiedBroadPhaseLayerFilter fixed{JPH::BroadPhaseLayer(0)};
+    const JPH::BroadPhaseLayerFilter all;
+    const JPH::BroadPhaseLayerFilter& layers =
+        targets == RayTargets::Fixed ? static_cast<const JPH::BroadPhaseLayerFilter&>(fixed) : all;
+    if (!impl_->system.GetNarrowPhaseQuery().CastRay(ray, result, layers)) {
         return std::nullopt;
     }
     RayHit hit;
