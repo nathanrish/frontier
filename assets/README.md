@@ -18,7 +18,7 @@ Places and things are made from Poly Haven sets by [pack_assets.py](../tools/pac
 | [grass_medium_01](https://polyhaven.com/a/grass_medium_01) | Grass tufts |
 | [namaqualand_boulder_02](https://polyhaven.com/a/namaqualand_boulder_02) | Boulders |
 
-The pine boughs in the foliage image are drawn by the script, not scanned.
+The pine boughs in the foliage image are drawn by the script, not scanned. The `trees` images are pictures of the game's own trees, made by [picture_trees.py](../tools/picture_trees.py) from the foliage image. Its first lines say how to run it.
 
 - `materials/<name>-color.jpg`: colour, 1024 pixels square.
 - `materials/<name>-detail.jpg`: normal x, normal y and roughness, 512 pixels square.

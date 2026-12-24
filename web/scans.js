@@ -76,4 +76,5 @@ export function createScans(module, layers) {
 /** In the order of the image layers in renderer.h. */
 export const SCAN_LAYERS = ['wood', 'roof', 'dirt', 'sand', 'grassland', 'woodland', 'rock', 'bark',
   'crate', 'barrel', 'boulder', 'foliage', 'grass',
-  'person0', 'person1', 'person2', 'person3', 'person4', 'person5', 'heads0', 'heads1', 'heads2'];
+  'person0', 'person1', 'person2', 'person3', 'person4', 'person5', 'heads0', 'heads1', 'heads2',
+  'trees'];

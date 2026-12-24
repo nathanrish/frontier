@@ -14,6 +14,11 @@ namespace frontier {
 enum class PropKind : std::uint8_t { Pine, Oak, DeadTree, Cactus, Boulder, Shrub, Count };
 inline constexpr std::size_t kPropKinds = static_cast<std::size_t>(PropKind::Count);
 
+/// Trees of a kind come in several shapes, which only differ in looks.
+[[nodiscard]] constexpr int ShapesOf(PropKind kind) noexcept {
+    return kind == PropKind::Oak ? 3 : kind == PropKind::Pine ? 2 : 1;
+}
+
 struct PropPlacement {
     Vec3 position{0.0F};
     float yaw{0.0F};
@@ -40,5 +45,7 @@ inline constexpr float kGrassCellSize = 24.0F;
 [[nodiscard]] std::vector<Instance> ScatterGrass(const TerrainField& field, CellCoord cell);
 
 [[nodiscard]] Instance ToInstance(const PropPlacement& placement);
+/// Always the same one for the same place.
+[[nodiscard]] int ShapeAt(PropKind kind, const PropPlacement& placement);
 
 } // namespace frontier

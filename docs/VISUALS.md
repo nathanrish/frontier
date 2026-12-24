@@ -28,13 +28,20 @@ Step 3 in Chrome:
 
 ![Horse](evidence/visuals/horse.jpg)
 
-Faces do not move yet, distant trees are still simple shapes, deer are still made of rigid parts, and the cacti have no scans.
+Distant trees in Firefox, before and after:
+
+![Distant trees](evidence/visuals/distant-trees.jpg)
+
+Oaks and pines in several shapes, in Chrome:
+
+![Varied trees](evidence/visuals/varied-trees.jpg)
+
+Oaks come in three shapes and pines in two. Faces do not move yet, deer are still made of rigid parts, and the cacti have no scans.
 
 ## Ranked plan
 
 | Rank | Step | Why here | Main cost |
 | --- | --- | --- | --- |
-| 4 | Better trees: images of trees for the distance, and more than one shape of each | Oak crowns are done, but every oak is the same tree | Modelling time; most library trees are far too heavy |
 | 5 | Lighting from a photographed sky, and temporal anti-aliasing | Ties scanned surfaces together and stops shimmer | Graphics time |
 | 6 | Town buildings rebuilt with modelled trim, doors and interiors behind glass | Flat boxes show once the wood looks real | Modelling time |
 

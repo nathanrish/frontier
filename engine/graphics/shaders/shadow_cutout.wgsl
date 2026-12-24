@@ -14,6 +14,10 @@ fn vs_shadow_cutout(vertex: MeshVertex, instance: MeshInstance) -> CutoutOutput 
     out.clip = frame.view_projection * vec4f(place(vertex, instance), 1.0);
     out.uv = vertex.uv;
     out.kind = surface_kind(vertex);
+    if (out.kind == TREE) {
+        out.kind = TREE_IMAGE;
+        out.uv = tree_uv(vertex.uv, instance);
+    }
     return out;
 }
 

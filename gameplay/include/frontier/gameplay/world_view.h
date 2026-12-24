@@ -35,13 +35,36 @@ public:
     [[nodiscard]] Status GetStatus() const;
 
 private:
+    /// One shape of one kind of prop: what has its own meshes and draws.
+    struct Look {
+        PropKind kind{PropKind::Pine};
+        int shape{0};
+    };
+    static constexpr std::size_t kLooks = [] {
+        std::size_t looks = 0;
+        for (std::size_t kind = 0; kind < kPropKinds; ++kind) {
+            looks += static_cast<std::size_t>(ShapesOf(static_cast<PropKind>(kind)));
+        }
+        return looks;
+    }();
+    [[nodiscard]] static constexpr std::array<Look, kLooks> Looks() {
+        std::array<Look, kLooks> looks{};
+        std::size_t next = 0;
+        for (std::size_t kind = 0; kind < kPropKinds; ++kind) {
+            for (int shape = 0; shape < ShapesOf(static_cast<PropKind>(kind)); ++shape) {
+                looks.at(next++) = {static_cast<PropKind>(kind), shape};
+            }
+        }
+        return looks;
+    }
+
     /// Neighbouring props that share a level of detail.
     struct PropBlock {
         std::uint32_t first{0};
         std::uint32_t count{0};
         Bounds bounds;
     };
-    /// One kind of prop in a chunk, ordered by block.
+    /// One look of prop in a chunk, ordered by block.
     struct PropGroup {
         std::vector<Instance> instances;
         std::vector<PropBlock> blocks;
@@ -49,7 +72,7 @@ private:
     struct ChunkData {
         MeshData terrain;
         Bounds bounds;
-        std::array<PropGroup, kPropKinds> props;
+        std::array<PropGroup, kLooks> props;
     };
     struct PropBatch {
         InstancesHandle instances;
@@ -58,8 +81,8 @@ private:
     struct Chunk {
         MeshHandle terrain;
         Bounds bounds;
-        std::array<PropBatch, kPropKinds> props;
-        std::array<std::vector<PropBlock>, kPropKinds> blocks;
+        std::array<PropBatch, kLooks> props;
+        std::array<std::vector<PropBlock>, kLooks> blocks;
     };
     struct GrassData {
         std::vector<Instance> instances;
@@ -73,6 +96,7 @@ private:
         MeshHandle nearby;
         MeshHandle distant;
         MeshHandle middle;
+        MeshHandle picture;
     };
 
     [[nodiscard]] static PropGroup GroupProps(CellCoord coord, std::vector<Instance> instances);
@@ -83,7 +107,7 @@ private:
     CellStreamer<ChunkData, Chunk> chunks_;
     CellStreamer<GrassData, GrassCell> grass_;
     bool scanned_{false};
-    std::array<PropHandles, kPropKinds> props_{};
+    std::array<PropHandles, kLooks> props_{};
     MeshHandle grassMesh_;
     MeshHandle farTerrain_;
     QualitySettings quality_;

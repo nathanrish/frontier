@@ -144,24 +144,71 @@ struct Clump {
     Vec3 radii;
     float shade;
 };
-/// Wide and uneven, with gaps between the masses. Every level of detail uses the same ones, so a
-/// tree keeps its outline when it changes.
-constexpr std::array kOakClumps{Clump{{2.9F, 4.3F, 0.5F}, {1.25F, 0.75F, 1.20F}, 0.90F},
-                                Clump{{1.5F, 4.9F, -1.9F}, {1.30F, 0.80F, 1.15F}, 0.95F},
-                                Clump{{-1.1F, 4.5F, -2.3F}, {1.15F, 0.70F, 1.10F}, 0.88F},
-                                Clump{{-2.8F, 5.0F, -0.4F}, {1.30F, 0.85F, 1.30F}, 1.00F},
-                                Clump{{-1.7F, 4.6F, 1.9F}, {1.20F, 0.75F, 1.10F}, 0.92F},
-                                Clump{{1.0F, 5.2F, 2.2F}, {1.35F, 0.85F, 1.15F}, 1.00F},
-                                Clump{{1.6F, 6.3F, 0.2F}, {1.35F, 0.90F, 1.30F}, 1.08F},
-                                Clump{{-0.9F, 6.6F, -0.8F}, {1.40F, 0.90F, 1.30F}, 1.12F},
-                                Clump{{0.2F, 7.5F, 0.5F}, {1.15F, 0.75F, 1.10F}, 1.18F}};
+/// How an oak has grown. Every level of detail uses the same one, so a tree keeps its outline when
+/// it changes.
+struct OakShape {
+    Vec3 fork;    ///< Where the trunk ends.
+    float girth;  ///< Radius of the trunk at the ground.
+    Vec3 heart;   ///< Middle of the crown, for its light.
+    float lowest; ///< Height of the lowest leaves whose branch leaves the trunk early.
+    std::uint64_t seed;
+    std::array<Clump, 9> clumps;
+};
+constexpr std::array<OakShape, ShapesOf(PropKind::Oak)> kOaks{{
+    // Wide and uneven, with gaps between the masses.
+    {{0.1F, 2.5F, 0.0F},
+     0.40F,
+     {0.0F, 4.6F, 0.0F},
+     4.0F,
+     83,
+     {{{{2.9F, 4.3F, 0.5F}, {1.25F, 0.75F, 1.20F}, 0.90F},
+       {{1.5F, 4.9F, -1.9F}, {1.30F, 0.80F, 1.15F}, 0.95F},
+       {{-1.1F, 4.5F, -2.3F}, {1.15F, 0.70F, 1.10F}, 0.88F},
+       {{-2.8F, 5.0F, -0.4F}, {1.30F, 0.85F, 1.30F}, 1.00F},
+       {{-1.7F, 4.6F, 1.9F}, {1.20F, 0.75F, 1.10F}, 0.92F},
+       {{1.0F, 5.2F, 2.2F}, {1.35F, 0.85F, 1.15F}, 1.00F},
+       {{1.6F, 6.3F, 0.2F}, {1.35F, 0.90F, 1.30F}, 1.08F},
+       {{-0.9F, 6.6F, -0.8F}, {1.40F, 0.90F, 1.30F}, 1.12F},
+       {{0.2F, 7.5F, 0.5F}, {1.15F, 0.75F, 1.10F}, 1.18F}}}},
+    // Grown among others: tall and narrow, with a long trunk.
+    {{-0.15F, 3.5F, 0.1F},
+     0.34F,
+     {0.0F, 5.8F, 0.0F},
+     4.6F,
+     131,
+     {{{{1.7F, 4.9F, 0.7F}, {1.05F, 0.75F, 1.00F}, 0.88F},
+       {{-1.6F, 5.3F, -0.9F}, {1.10F, 0.80F, 1.05F}, 0.92F},
+       {{0.3F, 5.5F, -1.7F}, {1.05F, 0.80F, 1.00F}, 0.94F},
+       {{-0.7F, 5.8F, 1.6F}, {1.10F, 0.80F, 1.05F}, 0.96F},
+       {{1.5F, 6.5F, -0.6F}, {1.10F, 0.85F, 1.05F}, 1.02F},
+       {{-1.3F, 6.9F, 0.3F}, {1.10F, 0.85F, 1.10F}, 1.05F},
+       {{0.7F, 7.4F, 0.9F}, {1.10F, 0.85F, 1.05F}, 1.08F},
+       {{-0.2F, 8.1F, -0.6F}, {1.10F, 0.80F, 1.05F}, 1.14F},
+       {{0.3F, 8.8F, 0.2F}, {0.80F, 0.65F, 0.80F}, 1.20F}}}},
+    // Old and bent by the wind: low, leaning, with one long branch.
+    {{0.75F, 1.9F, -0.2F},
+     0.48F,
+     {0.8F, 3.6F, 0.0F},
+     3.0F,
+     197,
+     {{{{3.45F, 3.5F, -0.3F}, {1.15F, 0.65F, 1.10F}, 0.92F},
+       {{2.7F, 4.4F, 1.5F}, {1.25F, 0.70F, 1.15F}, 0.98F},
+       {{2.4F, 4.0F, -2.0F}, {1.20F, 0.65F, 1.10F}, 0.94F},
+       {{-1.9F, 3.7F, 0.9F}, {1.15F, 0.65F, 1.10F}, 0.88F},
+       {{-1.2F, 4.2F, -1.4F}, {1.15F, 0.70F, 1.10F}, 0.94F},
+       {{0.5F, 4.5F, 2.4F}, {1.10F, 0.65F, 1.00F}, 0.97F},
+       {{2.1F, 5.4F, -0.3F}, {1.35F, 0.75F, 1.25F}, 1.10F},
+       {{0.3F, 5.6F, 0.7F}, {1.30F, 0.75F, 1.20F}, 1.12F},
+       {{0.9F, 5.2F, -1.4F}, {1.10F, 0.70F, 1.10F}, 1.06F}}}},
+}};
 
-MeshData Oak(int detail) {
+MeshData Oak(int detail, int shape = 0) {
+    const OakShape& oak = kOaks.at(static_cast<std::size_t>(shape));
     MeshBuilder builder;
     builder.SetColor(kBark);
     builder.SetSurface(SurfaceKind::Bark);
-    const Vec3 fork{0.1F, 2.5F, 0.0F};
-    builder.Limb({0.0F, -0.4F, 0.0F}, fork, 0.40F, 0.27F, detail > 0 ? 7 : 4);
+    const Vec3 fork = oak.fork;
+    builder.Limb({0.0F, -0.4F, 0.0F}, fork, oak.girth, oak.girth * 0.68F, detail > 0 ? 7 : 4);
     if (detail > 0) {
         builder.Limb(fork, {1.4F, 4.2F, 0.4F}, 0.20F, 0.10F, 5);
         builder.Limb(fork, {-1.2F, 4.4F, -0.6F}, 0.20F, 0.10F, 5);
@@ -190,7 +237,7 @@ MeshData Oak(int detail) {
         crown({0.2F, 6.6F, -0.2F}, {1.9F, 1.3F, 1.9F}, 4);
     } else {
         std::uint64_t seed = 1;
-        for (const Clump& clump : kOakClumps) {
+        for (const Clump& clump : oak.clumps) {
             crown(clump.center, clump.radii * 1.12F, seed++);
         }
     }
@@ -277,8 +324,21 @@ void LeafCards(MeshBuilder& builder, Random& random, const Vec3& center, const V
     }
 }
 
+struct PineShape {
+    float reach;  ///< Length of the lowest boughs, in metres.
+    float taper;  ///< Below 1 the crown is full, above 1 it narrows early.
+    float lowest; ///< Height of the lowest boughs.
+    int whorls;   ///< Rings of boughs on a full tree.
+    int boughs;   ///< In the lowest ring.
+    std::uint64_t seed;
+};
+/// One that stands free, and one that grew in a crowd: slim, open and bare further up.
+constexpr std::array<PineShape, ShapesOf(PropKind::Pine)> kPines{
+    PineShape{2.55F, 0.8F, 1.7F, 15, 8, 61}, PineShape{1.75F, 0.55F, 3.1F, 11, 6, 149}};
+
 /// Full trees are for close up. The others have fewer, flat and larger cards.
-MeshData CardPine(bool full) {
+MeshData CardPine(bool full, int shape) {
+    const PineShape& pine = kPines.at(static_cast<std::size_t>(shape));
     MeshBuilder builder;
     builder.SetColor(kScannedBark);
     builder.SetSurface(SurfaceKind::Bark);
@@ -286,19 +346,20 @@ MeshData CardPine(bool full) {
     MeshData mesh = builder.Take();
     SmoothNormals(mesh);
     builder.SetSurface(SurfaceKind::LeafCard);
-    Random random(61);
-    const int whorls = full ? 15 : 10;
+    Random random(pine.seed);
+    const int whorls = full ? pine.whorls : pine.whorls * 2 / 3;
     for (int i = 0; i < whorls; ++i) {
         const float t = static_cast<float>(i) / static_cast<float>(whorls);
-        const float reach = (2.55F * std::pow(1.0F - t, 0.8F)) + 0.25F;
-        const int count = full ? 8 - (i / 4) : 6 - (i / 4);
+        const float reach = (pine.reach * std::pow(1.0F - t, pine.taper)) + 0.25F;
+        const int count = std::max(3, pine.boughs - (full ? 0 : 2) - (i / 4));
         for (int k = 0; k < count; ++k) {
             const float angle = (static_cast<float>(k) + random.Range(-0.3F, 0.3F)) *
                                     (2.0F * std::numbers::pi_v<float> / static_cast<float>(count)) +
                                 (static_cast<float>(i) * 1.7F);
             const Vec3 out{std::cos(angle), 0.0F, std::sin(angle)};
             const float length = reach * random.Range(0.8F, 1.15F);
-            const Vec3 root{0.0F, 1.7F + (t * 8.2F) + random.Range(-0.2F, 0.2F), 0.0F};
+            const Vec3 root{
+                0.0F, pine.lowest + (t * (9.9F - pine.lowest)) + random.Range(-0.2F, 0.2F), 0.0F};
             const Vec3 tip =
                 root + (out * length) - Vec3{0.0F, length * random.Range(0.18F, 0.45F), 0.0F};
             const float roll = random.Range(-0.35F, 0.35F);
@@ -319,30 +380,78 @@ MeshData CardPine(bool full) {
     return mesh;
 }
 
-MeshData CardOak(bool full) {
+MeshData CardOak(bool full, int shape) {
+    const OakShape& oak = kOaks.at(static_cast<std::size_t>(shape));
     MeshBuilder builder;
     builder.SetColor(kScannedBark);
     builder.SetSurface(SurfaceKind::Bark);
-    const Vec3 fork{0.1F, 2.5F, 0.0F};
-    builder.Limb({0.0F, -0.4F, 0.0F}, fork, 0.40F, 0.27F, full ? 9 : 5);
-    for (const Clump& clump : kOakClumps) {
+    const Vec3 fork = oak.fork;
+    builder.Limb({0.0F, -0.4F, 0.0F}, fork, oak.girth, oak.girth * 0.68F, full ? 9 : 5);
+    for (const Clump& clump : oak.clumps) {
         // Branches leave the trunk at different heights and reach into their leaves.
-        const Vec3 start = glm::mix(Vec3{0.0F, 1.9F, 0.0F}, fork, (clump.center.y - 4.0F) / 3.5F);
+        const float late = std::clamp((clump.center.y - oak.lowest) / 3.5F, 0.0F, 1.0F);
+        const Vec3 start = fork * glm::mix(0.76F, 1.0F, late);
         const Vec3 knee = glm::mix(start, clump.center, 0.5F) + Vec3{0.0F, -0.35F, 0.0F};
         builder.Limb(start, knee, 0.17F, 0.10F, full ? 6 : 3);
         builder.Limb(knee, clump.center, 0.10F, 0.03F, full ? 5 : 3);
     }
     MeshData mesh = builder.Take();
     SmoothNormals(mesh);
-    Random random(83);
-    for (const Clump& clump : kOakClumps) {
+    Random random(oak.seed);
+    for (const Clump& clump : oak.clumps) {
         builder.SetSurface(SurfaceKind::LeafCard);
         LeafCards(builder, random, clump.center, clump.radii, kOakLeaves * clump.shade,
                   full ? 38 : 19, full ? 1.30F : 1.65F, 0.14F, false, full);
         MeshData part = builder.Take();
         // Lit partly as one crown, partly as separate masses.
-        RoundNormals(part, 0, glm::mix(clump.center, Vec3{0.0F, 4.6F, 0.0F}, 0.35F), 0.72F);
+        RoundNormals(part, 0, glm::mix(clump.center, oak.heart, 0.35F), 0.72F);
         Append(mesh, part);
+    }
+    return mesh;
+}
+
+/// The simple pine, as tall and wide as a detailed one, whose shadow it casts.
+MeshData PineShadow(const MeshData& tree) {
+    MeshData mesh = Pine(4, 7, false);
+    const Vec3 scale = tree.ComputeBounds().max / mesh.ComputeBounds().max;
+    for (Vertex& vertex : mesh.vertices) {
+        vertex.position *= Vec3{scale.x, vertex.position.y > 0.0F ? scale.y : 1.0F, scale.x};
+    }
+    return mesh;
+}
+
+/// One flat outline that shows a whole tree from any side. Size, foot and rows match
+/// tools/picture_trees.py.
+MeshData TreePicture(const MeshData& tree, int row) {
+    constexpr float kSize = 11.4F;
+    constexpr float kFoot = -0.5F;
+    constexpr int kBands = 6;
+    const float top = tree.ComputeBounds().max.y;
+    const float step = (top - kFoot) / static_cast<float>(kBands);
+    // Half as wide, at each height, as the tree's furthest point in the bands next to it.
+    std::array<float, kBands + 1> reach{};
+    for (const Vertex& vertex : tree.vertices) {
+        const float band = std::clamp((vertex.position.y - kFoot) / step, 0.0F, kBands - 0.001F);
+        const float out = std::min(std::hypot(vertex.position.x, vertex.position.z), kSize * 0.5F);
+        const auto below = static_cast<std::size_t>(band);
+        reach.at(below) = std::max(reach.at(below), out);
+        reach.at(below + 1) = std::max(reach.at(below + 1), out);
+    }
+    MeshData mesh;
+    for (std::size_t i = 0; i < reach.size(); ++i) {
+        const float up = step * static_cast<float>(i);
+        const float sway = 0.14F * std::clamp((up - 1.5F) / 7.0F, 0.0F, 1.0F);
+        for (const float side : {-reach.at(i), reach.at(i)}) {
+            const Vec2 uv{0.5F + (side / kSize), 1.0F - (up / kSize) + static_cast<float>(row)};
+            mesh.vertices.push_back({{side, kFoot + up, 0.0F},
+                                     PackNormal({0.0F, 0.0F, 1.0F}, SurfaceKind::TreePicture),
+                                     PackColor(Vec3{1.0F}, sway),
+                                     PackUv(uv * 0.125F)});
+        }
+        if (i > 0) {
+            const auto at = static_cast<std::uint32_t>(i * 2);
+            mesh.indices.insert(mesh.indices.end(), {at - 2, at - 1, at + 1, at - 2, at + 1, at});
+        }
     }
     return mesh;
 }
@@ -406,12 +515,12 @@ MeshData Shrub(int blobs, int detail) {
 
 PropMesh BuildPropMesh(PropKind kind) {
     switch (kind) {
-    case PropKind::Pine: return {Pine(5, 9, true), Pine(4, 7, false), {}};
-    case PropKind::Oak: return {Oak(1), Oak(0), {}};
-    case PropKind::DeadTree: return {DeadTree(6), DeadTree(3), {}};
-    case PropKind::Cactus: return {Cactus(8), Cactus(4), {}};
-    case PropKind::Boulder: return {Boulder(2), Boulder(0), {}};
-    case PropKind::Shrub: return {Shrub(4, 0), Shrub(1, 0), {}};
+    case PropKind::Pine: return {Pine(5, 9, true), Pine(4, 7, false), {}, {}};
+    case PropKind::Oak: return {Oak(1), Oak(0), {}, {}};
+    case PropKind::DeadTree: return {DeadTree(6), DeadTree(3), {}, {}};
+    case PropKind::Cactus: return {Cactus(8), Cactus(4), {}, {}};
+    case PropKind::Boulder: return {Boulder(2), Boulder(0), {}, {}};
+    case PropKind::Shrub: return {Shrub(4, 0), Shrub(1, 0), {}, {}};
     case PropKind::Count: break;
     }
     return {};
@@ -450,17 +559,26 @@ MeshData BuildGrassMesh() {
     return mesh;
 }
 
-PropMesh BuildScannedPropMesh(PropKind kind, std::span<const MeshData> models) {
+PropMesh BuildScannedPropMesh(PropKind kind, std::span<const MeshData> models, int shape) {
     const auto boulder = [&](ScannedModel model) {
         return Resized(models[static_cast<std::size_t>(model)], SurfaceKind::ScannedBoulder, kStone,
                        {0.88F, 1.45F, 1.6F}, {-0.07F, -0.12F, 0.0F});
     };
     switch (kind) {
-    case PropKind::Pine: return {CardPine(true), Pine(4, 7, false), CardPine(false)};
-    case PropKind::Oak: return {CardOak(true), Oak(0), CardOak(false)};
-    case PropKind::Shrub: return {CardShrub(true), Shrub(1, 0), CardShrub(false)};
+    case PropKind::Pine: {
+        MeshData full = CardPine(true, shape);
+        MeshData picture = TreePicture(full, ShapesOf(PropKind::Oak) + shape);
+        MeshData shadow = PineShadow(full);
+        return {std::move(full), std::move(shadow), CardPine(false, shape), std::move(picture)};
+    }
+    case PropKind::Oak: {
+        MeshData full = CardOak(true, shape);
+        MeshData picture = TreePicture(full, shape);
+        return {std::move(full), Oak(0, shape), CardOak(false, shape), std::move(picture)};
+    }
+    case PropKind::Shrub: return {CardShrub(true), Shrub(1, 0), CardShrub(false), {}};
     case PropKind::Boulder:
-        return {boulder(ScannedModel::Boulder), boulder(ScannedModel::DistantBoulder), {}};
+        return {boulder(ScannedModel::Boulder), boulder(ScannedModel::DistantBoulder), {}, {}};
     default: return BuildPropMesh(kind);
     }
 }

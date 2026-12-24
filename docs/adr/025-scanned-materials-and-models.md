@@ -13,7 +13,7 @@ The chosen direction is photorealistic, using free libraries. Computed patterns 
 - **Two image arrays.** Every surface is one layer of a colour array and a detail array, so all objects still share one pipeline and one set of bindings.
 - **Colour.** The shader divides each scan by its average colour and multiplies by the game's own colour. Painted houses keep their paint, and scanned surfaces match distant ones that have no scan.
 - **Loading.** A web worker decodes the images and builds the smaller copies. The game starts at once on computed patterns and switches when every layer has arrived. If anything fails, or with `scans=0`, it stays on the patterns.
-- **Plants.** Leaves and grass are images on flat cards, cut out by transparency, and they cast shadows in their own shape. Trees have three levels of detail: full cards, fewer cards, and the simple solid shape.
+- **Plants.** Leaves and grass are images on flat cards, cut out by transparency, and they cast shadows in their own shape. Trees have three levels of detail: full cards, fewer cards, and the simple solid shape, which [ADR-029](029-pictures-of-distant-trees.md) replaces with a picture.
 - **Props in blocks.** Trees, rocks and shrubs are drawn in 32 m blocks instead of 128 m chunks, so detail follows the camera closely. Statics are drawn nearest first, so hidden surfaces are not shaded.
 
 ## Consequences

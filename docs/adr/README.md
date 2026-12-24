@@ -14,4 +14,5 @@ ADR-001 to ADR-016 are in the [handover](../handover/04_ADRS.md). Decisions made
 - [ADR-026: Skeletons bend meshes on the GPU](026-skeletons-and-skinning.md)
 - [ADR-027: Realistic people from MakeHuman and recorded movement](027-realistic-people.md)
 - [ADR-028: A horse shaped and moved by code](028-a-horse-shaped-in-code.md)
+- [ADR-029: Pictures of distant trees](029-pictures-of-distant-trees.md)
 - [ADR-030: A gunfight with bodies that really fall](030-gunfight-and-tumbling-bodies.md)
