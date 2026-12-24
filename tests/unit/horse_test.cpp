@@ -210,6 +210,25 @@ TEST(HorseBody, KeepsTheRiderOnTheSaddle) {
     }
 }
 
+TEST(HorseBody, FollowsTheLimbsOfAFall) {
+    const HorseLimbs standing = PoseHorse({}, {});
+    std::vector<JointMatrix> joints;
+    Shipped().Animate(standing, joints);
+    for (std::size_t leg = 0; leg < 4; ++leg) {
+        EXPECT_NEAR(Tip(joints, leg).y, 0.0F, 0.12F);
+    }
+    const Pose side{{0.0F, 0.3F, 0.0F}, glm::angleAxis(1.5708F, Vec3{0.0F, 0.0F, 1.0F})};
+    HorseLimbs lying = standing;
+    for (Pose& limb : lying) {
+        limb = side * limb;
+    }
+    joints.clear();
+    Shipped().Animate(lying, joints);
+    for (const Vec3& place : Bent(joints, 1)) {
+        EXPECT_LT(std::abs(place.y - 0.3F), 0.65F);
+    }
+}
+
 TEST(HorseBody, RejectsDamagedFiles) {
     const std::vector<std::byte> good = ShippedFile();
     ASSERT_GT(good.size(), 1000U);

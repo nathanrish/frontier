@@ -5,6 +5,7 @@
 #include "frontier/graphics/camera.h"
 
 #include <cstdint>
+#include <optional>
 #include <span>
 
 namespace frontier {
@@ -14,6 +15,7 @@ struct MoveIntent {
     Vec2 direction{0.0F}; ///< X and Z, no longer than 1.
     bool run{false};
     bool jump{false};
+    std::optional<float> facing{}; ///< Turns this way instead of where it is going.
 };
 
 /// Someone or something upright to walk around.
@@ -68,6 +70,7 @@ public:
     [[nodiscard]] Motion At(float alpha) const { return Blend(previous_, current_, alpha); }
     [[nodiscard]] float PhaseAt(float alpha) const;
     [[nodiscard]] float Speed() const noexcept { return speed_; }
+    [[nodiscard]] Vec3 Velocity() const noexcept { return {velocity_.x, 0.0F, velocity_.y}; }
     [[nodiscard]] bool Grounded() const noexcept { return grounded_; }
     [[nodiscard]] bool Swimming() const noexcept { return swimming_; }
     /// Smoothed 0 to 1, for animation.
@@ -111,8 +114,9 @@ public:
     }
     void Turn(float yawDelta, float pitchDelta);
     void Zoom(float notches);
-    void Update(Camera& camera, const Vec3& target, bool mounted, const PhysicsWorld& physics,
-                const TerrainField& field, float deltaSeconds);
+    /// Moves in over the shoulder while `aiming`.
+    void Update(Camera& camera, const Vec3& target, bool mounted, bool aiming,
+                const PhysicsWorld& physics, const TerrainField& field, float deltaSeconds);
     [[nodiscard]] float Yaw() const noexcept { return yaw_; }
 
 private:
@@ -121,6 +125,7 @@ private:
     float zoom_{1.0F};
     float distance_{4.2F};
     float height_{1.55F};
+    float aim_{0.0F};
 };
 
 } // namespace frontier

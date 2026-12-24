@@ -1,13 +1,16 @@
 add_library(frontier_gameplay STATIC
     src/collision.cpp
     src/creatures.cpp
+    src/effects.cpp
     src/figure.cpp
     src/fly_camera.cpp
     src/game.cpp
+    src/gunplay.cpp
     src/horse.cpp
     src/models.cpp
     src/person.cpp
     src/player.cpp
+    src/posture.cpp
     src/prop_meshes.cpp
     src/quest.cpp
     src/rigs.cpp
@@ -17,7 +20,9 @@ add_library(frontier_gameplay STATIC
     src/sky.cpp
     src/terrain_chunk.cpp
     src/terrain_field.cpp
+    src/tumble.cpp
     src/weather.cpp
-    src/world_view.cpp)
+    src/world_view.cpp
+    src/wreckage.cpp)
 target_include_directories(frontier_gameplay PUBLIC include)
 target_link_libraries(frontier_gameplay PUBLIC frontier_runtime frontier_world frontier_ecs frontier_physics)

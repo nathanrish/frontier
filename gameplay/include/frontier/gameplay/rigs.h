@@ -37,7 +37,44 @@ struct HumanMotion {
     float talking{0.0F};  ///< 0 to 1.
     float seconds{0.0F};
     bool riding{false}; ///< Root is then the seat of the saddle.
+
+    // Gunfights. All but the angle are 0 to 1. Aiming and recoil also apply while riding.
+    float aim{0.0F};       ///< Right arm raised with the revolver.
+    float aimPitch{0.0F};  ///< Radians above level.
+    float aimYaw{0.0F};    ///< Radians to the left of where the body faces. The waist turns.
+    float recoil{0.0F};    ///< 1 at the shot, then falling.
+    float reloading{0.0F}; ///< Both hands at the revolver.
+    float crouch{0.0F};
+    float flinch{0.0F};    ///< Hit, but still standing.
+    float surrender{0.0F}; ///< On the knees with both hands up.
+    bool armed{false};     ///< The revolver is in the right hand.
 };
+
+/// Rigid limbs of a person. Each pose sits at the joint nearest the hips. At rest arms and legs
+/// hang along -Y, and the body faces -Z.
+enum class HumanLimb : std::uint8_t {
+    Hips,
+    Chest, ///< Shares its joint with the hips.
+    Head,
+    RightUpperArm,
+    RightForearm,
+    RightThigh,
+    RightShin,
+    LeftUpperArm,
+    LeftForearm,
+    LeftThigh,
+    LeftShin,
+    kCount
+};
+using HumanLimbs = std::array<Pose, static_cast<std::size_t>(HumanLimb::kCount)>;
+
+[[nodiscard]] HumanLimbs PoseHuman(const Pose& root, const HumanLook& look,
+                                   const HumanMotion& motion);
+/// Draws a person limb by limb, however the limbs came to be where they are.
+void DrawHuman(DrawList& list, const HumanLimbs& limbs, const HumanLook& look, bool skirt,
+               bool armed);
+/// Where a revolver sits when held, relative to the forearm.
+[[nodiscard]] Pose RevolverGrip(float height);
 void DrawHuman(DrawList& list, const Pose& root, const HumanLook& look, const HumanMotion& motion);
 
 enum class Species : std::uint8_t { Horse, Stag, Doe };
@@ -58,6 +95,37 @@ struct AnimalMotion {
     float speed{0.0F}; ///< Metres per second. Only the realistic horse uses this and the footing.
     Footing footing{};
 };
+/// Rigid limbs of a horse, built like HumanLimbs.
+enum class HorseLimb : std::uint8_t {
+    Body,
+    Neck,
+    FrontRightUpper,
+    FrontRightLower,
+    FrontLeftUpper,
+    FrontLeftLower,
+    BackRightUpper,
+    BackRightLower,
+    BackLeftUpper,
+    BackLeftLower,
+    kCount
+};
+using HorseLimbs = std::array<Pose, static_cast<std::size_t>(HorseLimb::kCount)>;
+
+[[nodiscard]] HorseLimbs PoseHorse(const Pose& root, const AnimalMotion& motion);
+void DrawHorse(DrawList& list, const HorseLimbs& limbs, const Vec3& coat);
+
+/// Moves every limb part of the way from one pose to another.
+template <std::size_t N>
+[[nodiscard]] std::array<Pose, N> MixLimbs(const std::array<Pose, N>& from,
+                                           const std::array<Pose, N>& to, float amount) {
+    std::array<Pose, N> mixed;
+    for (std::size_t i = 0; i < N; ++i) {
+        mixed[i] = {glm::mix(from[i].position, to[i].position, amount),
+                    glm::slerp(from[i].rotation, to[i].rotation, amount)};
+    }
+    return mixed;
+}
+
 void DrawAnimal(DrawList& list, const Pose& root, Species species, const Vec3& coat,
                 const AnimalMotion& motion);
 

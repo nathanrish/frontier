@@ -116,11 +116,15 @@ private:
     void Whistle();
     void Say(std::string_view speaker, std::string_view text, float seconds);
     [[nodiscard]] MoveIntent Intent() const;
-    void DrawActors(float alpha, RenderScene& scene);
+    void DrawActors(float alpha);
     /// Draws everyone in people_, in the style the settings ask for.
     void DrawPeople(RenderScene& scene);
-    void DrawHorse(const HorseBody& body, const Pose& root, RenderScene& scene) const;
-    void DrawCast(const Cast& cast, RenderScene& scene) const;
+    /// Null until its file has been loaded and sent to the GPU.
+    [[nodiscard]] const HorseBody* RealisticHorse() const;
+    /// Works out the footing of a horse from the ground below it.
+    void Settle(HorseDraw& horse) const;
+    void DrawHorses(RenderScene& scene);
+    void DrawCast(const Cast& cast, RenderScene& scene);
     void DrawRain(const Vec3& eye);
     void DrawBirds();
     [[nodiscard]] Result<void> UseScans(Renderer& renderer);
@@ -145,7 +149,7 @@ private:
     std::optional<Figure> figure_; ///< Only with the `figures` setting.
     std::optional<Cast> cast_;
     std::optional<HorseBody> horseBody_;
-    AnimalMotion gait_; ///< Of the horse, this frame.
+    std::vector<HorseDraw> horses_; ///< To draw this frame.
     std::vector<HumanDraw> people_;
 
     Camera camera_;

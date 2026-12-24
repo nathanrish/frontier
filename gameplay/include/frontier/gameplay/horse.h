@@ -29,6 +29,9 @@ public:
     /// Appends the joint matrices for a motion.
     void Animate(const AnimalMotion& motion, std::vector<JointMatrix>& matrices) const;
 
+    /// The same for a horse whose limbs are moved by something else.
+    void Animate(const HorseLimbs& limbs, std::vector<JointMatrix>& matrices) const;
+
     /// The ground under the hooves in this motion. `height` gives the ground at a point, and both
     /// are relative to the horse root.
     [[nodiscard]] Footing FootingOn(const AnimalMotion& motion,
