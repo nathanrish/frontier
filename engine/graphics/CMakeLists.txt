@@ -5,7 +5,7 @@ set(FRONTIER_SHADERS
     "kMesh=common,lighting,scans,mesh,mesh_shading"
     "kShadow=common,mesh"
     "kShadowCutout=common,mesh,shadow_cutout"
-    "kSkinned=common,lighting,scans,mesh,mesh_shading,skin"
+    "kSkinned=common,lighting,scans,mesh,mesh_shading,skin,skin_shading"
     "kShadowSkinned=common,mesh,skin"
     "kSky=common,sky"
     "kWater=common,lighting,water"

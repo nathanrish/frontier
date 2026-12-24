@@ -436,6 +436,15 @@ Result<void> Game::SetModels(std::span<const std::byte> file) {
     return {};
 }
 
+Result<void> Game::SetPeople(std::span<const std::byte> file) {
+    auto cast = Cast::Parse(file);
+    if (!cast) {
+        return std::unexpected(cast.error());
+    }
+    cast_ = std::move(*cast);
+    return {};
+}
+
 Result<void> Game::UseScans(Renderer& renderer) {
     scanned_ = true; // Even when it fails: the meshes made in code stay in use.
     struct Swap {
@@ -451,6 +460,18 @@ Result<void> Game::UseScans(Renderer& renderer) {
         MeshHandle& target = meshes_.parts[static_cast<std::size_t>(swap.part)];
         renderer.Destroy(target);
         target = *mesh;
+    }
+    if (cast_) {
+        for (std::size_t body = 0; body < kBodies; ++body) {
+            for (std::size_t level = 0; level < Cast::kLevels; ++level) {
+                const Cast::Model& model = cast_->ModelOf(static_cast<Body>(body), level);
+                const auto mesh = renderer.CreateSkinnedMesh("person", model.mesh, model.skin);
+                if (!mesh) {
+                    return std::unexpected(mesh.error());
+                }
+                meshes_.people[body][level] = *mesh;
+            }
+        }
     }
     return view_.UseScans(renderer, models_);
 }
@@ -500,6 +521,10 @@ void Game::DrawActors(float alpha) {
 }
 
 void Game::DrawPeople(RenderScene& scene) {
+    if (!figure_ && cast_ && meshes_.people.back().back()) {
+        DrawCast(*cast_, scene);
+        return;
+    }
     if (!figure_) {
         for (const HumanDraw& person : people_) {
             DrawHuman(draws_, person.root, person.look, person.motion);
@@ -515,6 +540,30 @@ void Game::DrawPeople(RenderScene& scene) {
         figure_->Animate(person.motion, batch.joints);
     }
     scene.bodies.push_back(std::move(batch));
+}
+
+void Game::DrawCast(const Cast& cast, RenderScene& scene) const {
+    constexpr float kNear = 22.0F;
+    std::array<std::array<SkinnedBatch, Cast::kLevels>, kBodies> batches;
+    for (const HumanDraw& person : people_) {
+        const auto body = static_cast<std::size_t>(person.look.body);
+        const bool far = glm::distance(person.root.position, camera_.position) > kNear;
+        SkinnedBatch& batch = batches[body][far ? 1 : 0];
+        Instance instance{.position = person.root.position, .scale = Vec3{person.look.height}};
+        instance.SetRotation(person.root.rotation);
+        instance.tint = PackColor(person.look.dye, 1.0F);
+        batch.instances.push_back(instance);
+        cast.Animate(person.look.body, person.motion, batch.joints);
+    }
+    for (std::size_t body = 0; body < kBodies; ++body) {
+        for (std::size_t level = 0; level < Cast::kLevels; ++level) {
+            SkinnedBatch& batch = batches[body][level];
+            if (!batch.instances.empty()) {
+                batch.mesh = meshes_.people[body][level];
+                scene.bodies.push_back(std::move(batch));
+            }
+        }
+    }
 }
 
 void Game::DrawRain(const Vec3& eye) {

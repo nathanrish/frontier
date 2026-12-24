@@ -47,8 +47,8 @@ struct PointLight {
 inline constexpr std::size_t kMaxPointLights = 8;
 
 /// Scanned images for surfaces, one layer per kind. The order matches tools/pack_assets.py and
-/// shaders/scans.wgsl.
-inline constexpr std::uint32_t kScanLayers = 13;
+/// shaders/scans.wgsl, followed by the people from tools/pack_people.py.
+inline constexpr std::uint32_t kScanLayers = 22;
 inline constexpr std::uint32_t kScanColorSize = 1024;
 inline constexpr std::uint32_t kScanDetailSize = 512;
 /// Bytes of a square four-byte image with all its smaller copies, largest first.

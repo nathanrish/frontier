@@ -133,6 +133,14 @@ fn surface(in: MeshOutput) -> vec4f {
         // Both axes flip together with the triangle's facing on screen.
         let mirrored = sign(dot(world_x, across));
         let size = mirrored * inverseSqrt(max(max(dot(u_axis, u_axis), dot(v_axis, v_axis)), 1e-24));
+        if (in.kind >= PERSON) {
+            let own = read_portrait(layer, uv, dx, dy, u_axis * size, v_axis * size);
+            s.albedo = in.color.rgb * own.tone;
+            s.roughness = own.roughness;
+            s.normal = normalize(flat_normal + own.slope);
+            s.flesh = in.local.x;
+            return vec4f(apply_fog(shade(s, in.world), in.world), 1.0);
+        }
         let scan = read_scan(layer, uv, dx, dy, u_axis * size, v_axis * size);
         let amount = select(detail, 1.0, own_image);
         s.albedo = in.color.rgb * mix(vec3f(1.0), scan.tone, amount);

@@ -1,0 +1,51 @@
+#pragma once
+
+#include "frontier/gameplay/rigs.h"
+#include "frontier/graphics/mesh.h"
+#include "frontier/graphics/skeleton.h"
+
+#include <array>
+#include <cstddef>
+#include <span>
+#include <vector>
+
+namespace frontier {
+
+inline constexpr std::size_t kBodies = static_cast<std::size_t>(Body::kCount);
+
+/// The realistic people, with their skeletons and recorded movements, as packed by
+/// tools/pack_people.py.
+class Cast {
+public:
+    static constexpr std::size_t kLevels = 2; ///< Full detail, and a light version for afar.
+
+    struct Model {
+        MeshData mesh;
+        std::vector<SkinVertex> skin;
+    };
+
+    /// Fails on anything malformed.
+    [[nodiscard]] static Result<Cast> Parse(std::span<const std::byte> file);
+
+    [[nodiscard]] const Model& ModelOf(Body body, std::size_t level) const {
+        return members_[static_cast<std::size_t>(body)].levels[level];
+    }
+    [[nodiscard]] const Skeleton& Bones(Body body) const {
+        return members_[static_cast<std::size_t>(body)].skeleton;
+    }
+    /// Appends the joint matrices for a motion, blended from the recorded movements.
+    void Animate(Body body, const HumanMotion& motion, std::vector<JointMatrix>& matrices) const;
+
+private:
+    /// In the order of the file.
+    enum Movement : std::uint8_t { Stand, Wait, Talk, Walk, Run, Jump, Swim, Ride, kMovements };
+    struct Member {
+        Skeleton skeleton;
+        std::array<Model, kLevels> levels;
+    };
+
+    std::array<Member, kBodies> members_;
+    std::array<Clip, kMovements> clips_; ///< Hip positions are in hip heights.
+};
+
+} // namespace frontier

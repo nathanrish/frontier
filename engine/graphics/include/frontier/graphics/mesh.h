@@ -28,7 +28,10 @@ enum class SurfaceKind : std::uint8_t {
     ScannedBarrel,
     ScannedBoulder,
     LeafCard, ///< Cut out along the image's transparency, as is GrassCard.
-    GrassCard
+    GrassCard,
+    /// Part of a dressed body. The colour then holds the image layer, how much the instance's tint
+    /// counts, and how much it looks like skin.
+    Person
 };
 
 /// Snorm8x4 from a direction; w holds the kind of surface.

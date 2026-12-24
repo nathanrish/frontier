@@ -52,6 +52,16 @@ HumanLook RandomLook(std::uint64_t seed) {
         look.trousers = look.shirt * 0.9F;
     }
     look.height = random.Range(0.93F, 1.05F);
+    if (look.hasSkirt) {
+        look.body = random.Unit() < 0.5F ? Body::Homesteader : Body::Shopkeeper;
+    } else {
+        look.body = random.Unit() < 0.5F ? Body::Hand : Body::Drover;
+    }
+    // Everyone's cloth leans towards another colour, so that people who share clothes look apart.
+    const float brightness = (look.shirt.x + look.shirt.y + look.shirt.z) / 3.0F;
+    look.dye =
+        glm::clamp(glm::mix(Vec3{1.0F}, look.shirt / brightness, 0.22F) * random.Range(0.36F, 0.6F),
+                   Vec3{0.0F}, Vec3{1.0F});
     return look;
 }
 

@@ -1,6 +1,7 @@
 // Kinds of surface with a scanned image of their own: image layer = kind - 1. See mesh.h.
 const FIRST_SCANNED = 9u;
 const FIRST_CARD = 12u; // cut out along the image's transparency
+const PERSON = 14u;     // from here on, image layers of people; see vs_skinned
 
 struct MeshVertex {
     @location(0) position: vec3f,

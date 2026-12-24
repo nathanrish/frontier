@@ -1,6 +1,6 @@
 # Scanned assets
 
-Everything here is made from Poly Haven sets by [pack_assets.py](../tools/pack_assets.py). Poly Haven publishes under [CC0](https://polyhaven.com/license): any use is allowed, including passing the files on, and no credit is required.
+Places and things are made from Poly Haven sets by [pack_assets.py](../tools/pack_assets.py). People are made by another script and described [further down](#people). Poly Haven publishes under [CC0](https://polyhaven.com/license): any use is allowed, including passing the files on, and no credit is required.
 
 | Set | Used for |
 | --- | --- |
@@ -25,7 +25,7 @@ The pine boughs in the foliage image are drawn by the script, not scanned.
 - `materials/<name>-alpha.png`: the cut-out shape of leaves and grass.
 - `models/scanned.bin`: crate, barrel, boulder and distant boulder, with far fewer triangles than the originals.
 
-## Making them again
+## Making places and things again
 
 Download the 1K glTF version of each set into its own directory, with the file names below, then run the script. It needs Pillow and numpy. If the printed averages change, copy them into [scans.wgsl](../engine/graphics/shaders/scans.wgsl).
 
@@ -91,4 +91,38 @@ aa8f2212633a07a7e9a805e90977f4fd  namaqualand_boulder_02/namaqualand_boulder_02.
 afe526a6ff3161fd748834455f24fba4  namaqualand_boulder_02/textures/namaqualand_boulder_02_nor_gl_1k.jpg
 e55ce7ca61d88db276528e7097a21a47  namaqualand_boulder_02/textures/namaqualand_boulder_02_arm_1k.jpg
 155c01a1e90b8e2a52b287ada98c52d0  namaqualand_boulder_02/textures/namaqualand_boulder_02_diff_1k.jpg
+```
+
+## People
+
+[pack_people.py](../tools/pack_people.py) makes six dressed people from two sources:
+
+| Source | Licence | Used for |
+| --- | --- | --- |
+| [MakeHuman](https://github.com/makehumancommunity/mpfb2) body and shapes, and its [asset packs](https://static.makehumancommunity.org/assets/assetpacks.html) | CC0, see [its licence](https://github.com/makehumancommunity/mpfb2/blob/master/LICENSE.md) | Bodies, skin, eyes, hair, clothes, shoes |
+| [CMU Graphics Lab Motion Capture Database](https://mocap.cs.cmu.edu/), as [BVH files](https://github.com/una-dinosauria/cmu-mocap) | Free to use, also in products that are sold. The recordings may not be sold on their own | Movement |
+
+> The motion data used in this project was obtained from mocap.cs.cmu.edu. The database was created with funding from NSF EIA-0196217.
+
+Hats, scarves, the waistcoat, beards, dust and wear are made by the script. Two beards in the MakeHuman packs name the AGPL in their own files, so they are not used. Check the header of each `.mhclo` file before adding a piece.
+
+- `materials/person<n>-*`: clothes, hat and hands of one person.
+- `materials/heads<n>-*`: faces and hair of two people, side by side.
+- `models/people.bin`: bodies in two levels of detail, with skin weights, skeletons and movements.
+
+To make them again, put the sources in the directories below, then run the script. It needs Pillow and numpy, and takes about a minute.
+
+```powershell
+python -X utf8 -I tools/pack_people.py <download directory> assets
+```
+
+- `mpfb/`: `3dobjs/base.obj`, `rigs/` and `targets/` from `src/mpfb/data` in the MakeHuman repository.
+- `cmu/`: the recordings 07_01, 13_11, 16_35, 18_08, 19_08, 40_10 and 79_02.
+- `packs/<name>/`: the unpacked asset packs, without `_cc0` in the name. MD5 checksums:
+
+```text
+e7fb9e4760aae50c910045c74e7fce66  makehuman_system_assets_cc0.zip
+0904e1dc2047840a02a85aec88f3e24e  shoes01_cc0.zip
+42a022aaceb87fa40f525d6e213905cc  skirts01_cc0.zip
+16538c186d25bdaf585288bfec95ec55  suits01_cc0.zip
 ```

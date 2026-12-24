@@ -4,6 +4,7 @@
 #include "frontier/gameplay/creatures.h"
 #include "frontier/gameplay/figure.h"
 #include "frontier/gameplay/models.h"
+#include "frontier/gameplay/person.h"
 #include "frontier/gameplay/player.h"
 #include "frontier/gameplay/quest.h"
 #include "frontier/gameplay/save.h"
@@ -60,6 +61,9 @@ public:
     /// Scanned models from the page. They are used once the renderer has the images for them.
     [[nodiscard]] Result<void> SetModels(std::span<const std::byte> file);
 
+    /// Realistic people from the page. Until they and their images are there, simple ones stand in.
+    [[nodiscard]] Result<void> SetPeople(std::span<const std::byte> file);
+
     [[nodiscard]] SoundState Sound() const;
     /// Empty while there is nothing to save, as with the free camera.
     [[nodiscard]] std::string Save() const;
@@ -92,6 +96,7 @@ private:
         MeshHandle windows;
         MeshHandle wagon;
         MeshHandle figure;
+        std::array<std::array<MeshHandle, Cast::kLevels>, kBodies> people{};
         InstancesHandle identity;
     };
 
@@ -109,6 +114,7 @@ private:
     void DrawActors(float alpha);
     /// Draws everyone in people_, in the style the settings ask for.
     void DrawPeople(RenderScene& scene);
+    void DrawCast(const Cast& cast, RenderScene& scene) const;
     void DrawRain(const Vec3& eye);
     void DrawBirds();
     [[nodiscard]] Result<void> UseScans(Renderer& renderer);
@@ -131,6 +137,7 @@ private:
     std::vector<Loose> loose_;
     HumanLook look_;
     std::optional<Figure> figure_; ///< Only with the `figures` setting.
+    std::optional<Cast> cast_;
     std::vector<HumanDraw> people_;
 
     Camera camera_;

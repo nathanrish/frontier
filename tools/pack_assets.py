@@ -218,7 +218,13 @@ class Gltf:
 
 
 def simplify(positions, normals, uvs, triangles, target):
-    """Quadric edge collapse onto existing corners. Corners on a texture seam only move along it, so
+    kept = collapse(positions, triangles, target)
+    used, index = np.unique(kept, return_inverse=True)
+    return positions[used], normals[used], uvs[used], index.reshape(-1, 3)
+
+
+def collapse(positions, triangles, target):
+    """Returns fewer triangles between the same corners. Quadric edge collapse onto existing corners. Corners on a texture seam only move along it, so
     the texture stays in place and no cracks open."""
     keys = {}
     place = np.array([keys.setdefault(tuple(np.round(p, 6)), len(keys)) for p in positions])
@@ -307,9 +313,7 @@ def simplify(positions, normals, uvs, triangles, target):
         stamp[j] += 1
         for n in {place[v] for f in around[j] for v in faces[f]} - {j}:
             push(j, n)
-    kept = np.array([t for t, ok in zip(faces, alive) if ok])
-    used, index = np.unique(kept, return_inverse=True)
-    return positions[used], normals[used], uvs[used], index.reshape(-1, 3)
+    return np.array([t for t, ok in zip(faces, alive) if ok])
 
 
 def pack(mesh):

@@ -257,6 +257,8 @@ Result<void> Renderer::CreatePipelines() {
     skinned.label = "skinned";
     skinned.wgsl = shaders::kSkinned;
     skinned.vertexEntry = "vs_skinned";
+    skinned.fragmentEntry = "fs_skinned";
+    skinned.cullBack = false; // Hair, brims and hems are single sheets.
     skinned.streams = skinnedStreams;
     skinned.storage = true;
     rhi::PipelineDesc foliage = object;

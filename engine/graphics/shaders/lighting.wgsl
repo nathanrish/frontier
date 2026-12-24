@@ -49,6 +49,7 @@ struct Surface {
     roughness: f32,
     reflectance: f32,
     translucency: f32,
+    flesh: f32,         // how much light spreads under the surface, as in skin
 }
 
 // Fraction of fine detail to show: all of it up close, none beyond the quality setting's reach.
@@ -89,7 +90,9 @@ fn shade(s: Surface, position: vec3f) -> vec3f {
 
     let facing = dot(s.normal, sun);
     let visibility = sun_visibility(position, s.normal, s.translucency == 0.0) * (1.0 - 0.75 * frame.sun_direction.w);
-    let direct = max(facing, 0.0) + s.translucency * (0.5 + 0.5 * max(-facing, 0.0));
+    // Under skin, red light travels furthest past the edge of the shade.
+    let spread = s.flesh * vec3f(0.34, 0.12, 0.07);
+    let direct = max((facing + spread) / (1.0 + spread), vec3f(0.0)) + s.translucency * (0.5 + 0.5 * max(-facing, 0.0));
 
     // Skylight from above, ground light from below, and sunlight bounced off nearby ground, which
     // keeps shaded walls from going black.

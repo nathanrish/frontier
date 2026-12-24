@@ -1,7 +1,8 @@
 // Downloads and decodes surface images away from the main thread, and makes their smaller copies.
 const COLOR_SIZE = 1024;
 const DETAIL_SIZE = 512;
-const CUTOUTS = new Set(['foliage', 'grass']);
+const CUTOUTS = new Set(['foliage', 'grass', 'heads0', 'heads1', 'heads2']);
+const SEE_THROUGH = new Set([...CUTOUTS, 'person0', 'person1', 'person2', 'person3', 'person4', 'person5']);
 
 const files = new Map(); // Kept compressed, for when the graphics device has to be rebuilt.
 
@@ -111,7 +112,7 @@ async function loadLayer(name) {
   const [color, detail, alpha] = await Promise.all([
     pixels(`materials/${name}-color.jpg`, COLOR_SIZE),
     pixels(`materials/${name}-detail.jpg`, DETAIL_SIZE),
-    cutout ? pixels(`materials/${name}-alpha.png`, COLOR_SIZE) : null,
+    SEE_THROUGH.has(name) ? pixels(`materials/${name}-alpha.png`, COLOR_SIZE) : null,
   ]);
   if (alpha) for (let i = 0; i < color.length; i += 4) color[i + 3] = alpha[i];
   return {
@@ -124,7 +125,7 @@ globalThis.onmessage = async ({ data }) => {
   try {
     if (data.models) {
       checkCanvas();
-      const models = new Uint8Array(await (await fetchFile('models/scanned.bin')).arrayBuffer());
+      const models = new Uint8Array(await (await fetchFile(`models/${data.models}.bin`)).arrayBuffer());
       postMessage({ models }, [models.buffer]);
       return;
     }

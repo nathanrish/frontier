@@ -62,7 +62,9 @@ Creatures::Creatures(std::shared_ptr<const TerrainField> field, const Settlement
                     .hat = {0.055F, 0.045F, 0.040F},
                     .shirt = {0.520F, 0.490F, 0.430F},
                     .vest = {0.060F, 0.050F, 0.065F},
-                    .trousers = {0.080F, 0.075F, 0.080F}};
+                    .trousers = {0.080F, 0.075F, 0.080F},
+                    .body = Body::Marshal,
+                    .dye = Vec3{1.0F}};
     const Entity entity = world_.Create();
     const Motion motion{settlement.marshal, settlement.marshalYaw};
     world_.Set(entity, Placement{motion, motion});

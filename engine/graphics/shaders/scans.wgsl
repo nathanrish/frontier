@@ -47,6 +47,15 @@ fn scan_tone(layer: u32, uv: vec2f, dx: vec2f, dy: vec2f) -> vec3f {
     return min(mix(vec3f(dot(tone, vec3f(0.3333))), tone, 0.6), vec3f(3.5));
 }
 
+// The image's own colour, for people.
+fn read_portrait(layer: u32, uv: vec2f, dx: vec2f, dy: vec2f, u_axis: vec3f, v_axis: vec3f) -> Scan {
+    let color = textureSampleGrad(scan_colors, scan_sampler, uv, layer, dx, dy).rgb;
+    let detail = textureSampleGrad(scan_details, scan_sampler, uv, layer, dx, dy).xyz;
+    let tilt = detail.xy * 2.0 - 1.0;
+    let rise = sqrt(max(1.0 - dot(tilt, tilt), 0.05));
+    return Scan(color, (u_axis * tilt.x - v_axis * tilt.y) / rise, detail.z);
+}
+
 // u_axis and v_axis are the world directions in which the image runs right and down.
 fn read_scan(layer: u32, uv: vec2f, dx: vec2f, dy: vec2f, u_axis: vec3f, v_axis: vec3f) -> Scan {
     let detail = textureSampleGrad(scan_details, scan_sampler, uv, layer, dx, dy).xyz;

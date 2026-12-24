@@ -29,6 +29,12 @@ fn bend(vertex: MeshVertex, skin: Skin) -> MeshVertex {
 fn vs_skinned(vertex: MeshVertex, instance: MeshInstance, skin: Skin) -> MeshOutput {
     var out = shape(bend(vertex, skin), instance);
     out.local = vertex.position * instance.scale; // Patterns stay put on the moving surface.
+    if (surface_kind(vertex) == PERSON) {
+        // See SurfaceKind::Person in mesh.h for what the colour means.
+        out.kind = u32(round(vertex.color.r * 255.0)) + 1u;
+        out.color = vec4f(mix(vec3f(1.0), instance.tint.rgb * 2.0, vertex.color.g), 0.0);
+        out.local = vec3f(vertex.color.b, 0.0, 0.0);
+    }
     return out;
 }
 

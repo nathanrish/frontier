@@ -129,6 +129,11 @@ EMSCRIPTEN_KEEPALIVE bool frontier_set_models(const std::byte* data, std::size_t
     return g_app != nullptr && g_app->game.SetModels(std::span(data, size)).has_value();
 }
 
+/// People packed by tools/pack_people.py. Returns false when they are not valid.
+EMSCRIPTEN_KEEPALIVE bool frontier_set_people(const std::byte* data, std::size_t size) {
+    return g_app != nullptr && g_app->game.SetPeople(std::span(data, size)).has_value();
+}
+
 EMSCRIPTEN_KEEPALIVE bool frontier_has_scans() {
     const frontier::Renderer* renderer = g_app != nullptr ? g_app->engine.GetRenderer() : nullptr;
     return renderer != nullptr && renderer->ScansReady();

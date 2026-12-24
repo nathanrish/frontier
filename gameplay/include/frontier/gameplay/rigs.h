@@ -6,7 +6,10 @@
 
 namespace frontier {
 
-/// Colours and clothing. Linear albedo.
+/// Who someone is in the realistic cast, in the order of tools/pack_people.py.
+enum class Body : std::uint8_t { Rider, Hand, Drover, Marshal, Homesteader, Shopkeeper, kCount };
+
+/// Colours and clothing. Linear albedo. The colours are for the simple people made in code.
 struct HumanLook {
     Vec3 skin{0.480F, 0.290F, 0.190F};
     Vec3 hair{0.060F, 0.035F, 0.020F};
@@ -19,6 +22,8 @@ struct HumanLook {
     bool hasVest{true};
     bool hasSkirt{false};
     float height{1.0F}; ///< Multiplies the 1.8 m default.
+    Body body{Body::Rider};
+    Vec3 dye{0.5F}; ///< Multiplies the cloth's own colour; 0.5 leaves it as it is.
 };
 [[nodiscard]] HumanLook RandomLook(std::uint64_t seed);
 

@@ -5,6 +5,7 @@ add_library(frontier_gameplay STATIC
     src/fly_camera.cpp
     src/game.cpp
     src/models.cpp
+    src/person.cpp
     src/player.cpp
     src/prop_meshes.cpp
     src/quest.cpp

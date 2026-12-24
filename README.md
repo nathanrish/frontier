@@ -1,6 +1,6 @@
 # FRONTIER
 
-An open-world game engine and proof of concept, written in C++23 and run in the browser through WebAssembly and WebGPU. It is inspired by immersive open-world western games and contains no content from other games. Its scanned materials come from Poly Haven under CC0, listed in [assets](assets/README.md).
+An open-world game engine and proof of concept, written in C++23 and run in the browser through WebAssembly and WebGPU. It is inspired by immersive open-world western games and contains no content from other games. Its scanned materials come from Poly Haven, its people from MakeHuman and its recorded movement from the CMU motion database, all listed in [assets](assets/README.md).
 
 ![Riding out from Dry Creek](docs/evidence/slice/chrome-riding.jpg)
 
