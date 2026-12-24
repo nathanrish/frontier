@@ -8,7 +8,17 @@
 namespace frontier {
 
 /// What an object is made of. Picks the pattern in shaders/mesh_shading.wgsl.
-enum class SurfaceKind : std::uint8_t { Plain, Wood, Shingle, Stone, Leaf, Cloth, Hide, Glass, Bark };
+enum class SurfaceKind : std::uint8_t {
+    Plain,
+    Wood,
+    Shingle,
+    Stone,
+    Leaf,
+    Cloth,
+    Hide,
+    Glass,
+    Bark
+};
 
 /// Snorm8x4 from a direction; w holds the kind of surface.
 [[nodiscard]] std::uint32_t PackNormal(const Vec3& normal, SurfaceKind kind = SurfaceKind::Plain);
