@@ -31,12 +31,19 @@ export async function waitForFrames(page, count, logs = [], options = {}) {
 }
 
 /** Waits until everything around the camera is loaded. A timeout shows whether frames still ran. */
-export async function settle(page) {
-  await expect.poll(async () => {
-    const { state, frames: drawn, jobs, game } = await telemetry(page);
-    const { hidden, scans } = await page.evaluate(() => ({ hidden: document.hidden, scans: globalThis.frontier.scans() }));
-    return { pending: game.chunksPending, scansLoading: scans === 'loading', state, drawn, jobs, hidden };
-  }).toMatchObject({ pending: 0, scansLoading: false });
+export async function settle(page, logs = []) {
+  const seen = [];
+  try {
+    await expect.poll(async () => {
+      const { state, frames: drawn, frameMs, cpuMs, gpuMs, jobs, game } = await telemetry(page);
+      const { hidden, scans } = await page.evaluate(() => ({ hidden: document.hidden, scans: globalThis.frontier.scans() }));
+      seen.push({ at: Date.now(), pending: game.chunksPending, scans, state, drawn, jobs, hidden, frameMs, cpuMs, gpuMs });
+      return game.chunksPending === 0 && scans !== 'loading';
+    }).toBe(true);
+  } catch (error) {
+    const lines = seen.map(({ at, ...rest }) => `${at - seen[0].at} ms  ${JSON.stringify(rest)}`);
+    throw new Error(`The surroundings did not load in time:\n${[...lines, ...logs].join('\n')}`, { cause: error });
+  }
 }
 
 /** Opens the game, waits for it to render, and collects anything the page reports as an error. */
@@ -52,7 +59,7 @@ export async function open(page, query = 'camera=fly') {
   await page.goto(`/index.html?${query}${software ? '&quality=low' : ''}`);
   // Firefox compiles the pipelines one by one: 5 s on an idle computer, and far longer on a busy one.
   await waitForFrames(page, 5, logs, software ? {} : { timeout: 60_000 });
-  await settle(page);
+  await settle(page, logs);
   await waitForFrames(page, frames(30), logs);
   return { problems, logs };
 }
