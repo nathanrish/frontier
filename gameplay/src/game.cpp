@@ -526,6 +526,15 @@ void Game::DrawActors(float alpha, RenderScene& scene) {
              .saddled = true,
              .speed = horse_->Speed()};
     if (realistic) {
+        // Afloat, or up on something built, the ground below says nothing about the hooves.
+        const auto ground = [&](const Vec3& at) {
+            const Vec3 place = (horsePose * Pose{at}).position;
+            return field_->Height(place.x, place.z) - horsePose.position.y;
+        };
+        const float gap = std::abs(ground(Vec3{0.0F}));
+        const float touching = 1.0F - Smoothstep(0.25F, 0.5F, gap);
+        gait_.footing = horseBody_->FootingOn(
+            gait_, [&](const Vec3& at) { return std::clamp(ground(at), -0.8F, 0.8F) * touching; });
         DrawHorse(*horseBody_, horsePose, scene);
     } else {
         DrawAnimal(draws_, horsePose, Species::Horse, kHorseCoat, gait_);

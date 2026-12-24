@@ -6,6 +6,7 @@
 
 #include <array>
 #include <cstddef>
+#include <functional>
 #include <span>
 #include <vector>
 
@@ -27,6 +28,11 @@ public:
 
     /// Appends the joint matrices for a motion.
     void Animate(const AnimalMotion& motion, std::vector<JointMatrix>& matrices) const;
+
+    /// The ground under the hooves in this motion. `height` gives the ground at a point, and both
+    /// are relative to the horse root.
+    [[nodiscard]] Footing FootingOn(const AnimalMotion& motion,
+                                    const std::function<float(const Vec3&)>& height) const;
 
     /// Where the rider sits, relative to the horse root.
     [[nodiscard]] static Pose Seat(const AnimalMotion& motion);

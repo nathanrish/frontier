@@ -130,10 +130,15 @@ Carriage CarriageOf(const Gait& gait, const AnimalMotion& motion) {
     const float walk = 0.012F * Wave(2.0F * (turns - middle)) * (1.0F - gait.trot);
     const float trot = -0.030F * Wave(2.0F * (turns - middle)) * gait.trot * (1.0F - gait.gallop);
     const float gallop = 0.055F * Wave(turns - 0.87F) * gait.gallop;
-    return {((walk + trot + gallop - 0.022F) * gait.moving) +
+    // On a hill the lower legs have further to reach, so the body crouches. It leans with the hill,
+    // but a little less than the hill does.
+    const float steep = std::abs(motion.footing.slope);
+    const float crouch = steep * (0.05F + (0.58F * gait.moving));
+    return {motion.footing.lift - crouch + ((walk + trot + gallop - 0.022F) * gait.moving) +
                 (0.003F * std::sin(motion.seconds * 1.4F) * still),
             (0.075F * Wave(turns - 0.15F) * gait.gallop) -
-                (0.06F * Smoothstep(0.0F, 1.0F, motion.grazing) * still)};
+                (0.06F * Smoothstep(0.0F, 1.0F, motion.grazing) * still) +
+                (0.85F * motion.footing.slope)};
 }
 
 constexpr Vec3 kPivot{0.0F, 1.31F, 0.0F};
@@ -154,6 +159,25 @@ float HorseBody::StrideLength(float speed) {
 bool HorseBody::Planted(Leg leg, const AnimalMotion& motion) {
     const Gait gait = GaitOf(motion.speed);
     return SinceTouchdown(leg, gait, motion.phase) < gait.carried;
+}
+
+Footing HorseBody::FootingOn(const AnimalMotion& motion,
+                             const std::function<float(const Vec3&)>& height) const {
+    const Gait gait = GaitOf(motion.speed);
+    Footing footing;
+    for (std::size_t leg = 0; leg < kLegs; ++leg) {
+        Vec3 tip = skeleton_.RestPosition(static_cast<int>(FirstLeg + (leg * kLegJoints) + Hoof));
+        tip.y = 0.0F;
+        tip.z -= kToe + StepOf(leg, gait, motion).forward;
+        footing.hooves[leg] = height(tip);
+    }
+    // Measured where the legs stand at rest, so that the body does not sway with every step.
+    constexpr float kReach = 0.6F;
+    const float ahead = height({0.0F, 0.0F, -kReach});
+    const float behind = height({0.0F, 0.0F, kReach});
+    footing.lift = (ahead + behind) * 0.5F;
+    footing.slope = std::clamp(std::atan2(ahead - behind, 2.0F * kReach), -0.6F, 0.6F);
+    return footing;
 }
 
 Pose HorseBody::Seat(const AnimalMotion& motion) {
@@ -245,9 +269,11 @@ void HorseBody::Animate(const AnimalMotion& motion, std::vector<JointMatrix>& ma
                                   carried(rumpRest, barrelRest, barrelNow, carriage.pitch), above);
 
         // From the tip of the hoof up to the fetlock.
-        const Step step = StepOf(leg, gait, motion);
+        Step step = StepOf(leg, gait, motion);
+        step.hoof += motion.footing.slope;
+        step.pastern += 0.5F * motion.footing.slope;
         const Vec2 tipRest{rest[Hoof].x + kToe, 0.0F};
-        const Vec2 tip = tipRest + Vec2{step.forward, step.height};
+        const Vec2 tip = tipRest + Vec2{step.forward, step.height + motion.footing.hooves[leg]};
         const Vec2 hoof = tip + Turn(rest[Hoof] - tipRest, step.hoof);
         const Vec2 fetlock = hoof + Turn(rest[Fetlock] - rest[Hoof], step.pastern);
 
@@ -264,10 +290,12 @@ void HorseBody::Animate(const AnimalMotion& motion, std::vector<JointMatrix>& ma
         // At the ends of a long step the shoulder slides along the ribs and the hip tilts, which
         // gives the leg the last few centimetres.
         const float missing = glm::length(fetlock - top) - glm::length(hang(straight));
-        const Vec2 slide = glm::normalize(fetlock - top) * std::clamp(missing, 0.0F, 0.10F);
+        const Vec2 slide =
+            glm::normalize(fetlock - top) *
+            std::clamp(missing, 0.0F, 0.10F + (0.12F * std::abs(motion.footing.slope)));
         top += slide;
         const float wanted = glm::length(fetlock - top);
-        float folded = 1.7F;
+        float folded = 2.0F;
         for (int i = 0; i < 16; ++i) {
             const float middle = (straight + folded) * 0.5F;
             (glm::length(hang(middle)) > wanted ? straight : folded) = middle;

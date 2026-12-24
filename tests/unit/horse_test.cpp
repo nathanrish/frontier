@@ -1,4 +1,5 @@
 #include "frontier/gameplay/horse.h"
+#include "frontier/gameplay/terrain_field.h"
 
 #include <gtest/gtest.h>
 
@@ -109,6 +110,60 @@ TEST(HorseBody, PlantedHoovesMoveWithTheGround) {
             EXPECT_GT(steps, 5) << speed;
         }
     }
+}
+
+TEST(HorseBody, PlantsItsHoovesOnSlopes) {
+    for (const float degrees : {-30.0F, -15.0F, 15.0F, 30.0F}) {
+        // Uphill ahead, and a little higher on the right.
+        const float rise = std::tan(glm::radians(degrees));
+        const auto ground = [&](const Vec3& at) { return (-at.z * rise) + (0.15F * at.x); };
+        for (const float speed : {0.0F, 1.6F, 5.0F, 12.0F}) {
+            float worst = 0.0F;
+            for (int i = 0; i < 40; ++i) {
+                AnimalMotion motion{.phase = kTau * static_cast<float>(i) / 40.0F, .speed = speed};
+                motion.footing = Shipped().FootingOn(motion, ground);
+                const auto joints = Joints(motion);
+                for (std::size_t leg = 0; leg < 4; ++leg) {
+                    if (HorseBody::Planted(static_cast<HorseBody::Leg>(leg), motion)) {
+                        const Vec3 tip = Tip(joints, leg);
+                        worst = std::max(worst, std::abs(tip.y - ground(tip)));
+                    }
+                }
+            }
+            EXPECT_LT(worst, 0.05F) << degrees << " degrees at " << speed;
+        }
+    }
+}
+
+TEST(HorseBody, PlantsItsHoovesOnTheRealGround) {
+    const TerrainField field;
+    int hills = 0;
+    for (int i = 0; i < 4000; ++i) {
+        const auto n = static_cast<float>(i);
+        const float x = 1200.0F * std::sin(n * 1.7F);
+        const float z = 1200.0F * std::sin(n * 2.9F);
+        const float steep = glm::degrees(std::acos(field.Normal(x, z).y));
+        if (field.Height(x, z) < 1.0F || steep < 8.0F || steep > 28.0F) {
+            continue;
+        }
+        ++hills;
+        const Vec3 root = field.Ground(x, z);
+        const Quat turn = YawRotation(n);
+        const auto ground = [&](const Vec3& at) {
+            const Vec3 place = root + (turn * at);
+            return field.Height(place.x, place.z) - root.y;
+        };
+        AnimalMotion motion{.phase = n, .speed = std::fmod(n, 13.0F)};
+        motion.footing = Shipped().FootingOn(motion, ground);
+        const auto joints = Joints(motion);
+        for (std::size_t leg = 0; leg < 4; ++leg) {
+            const Vec3 tip = Tip(joints, leg);
+            if (HorseBody::Planted(static_cast<HorseBody::Leg>(leg), motion)) {
+                EXPECT_NEAR(tip.y, ground(tip), 0.06F) << x << ", " << z << ", " << steep;
+            }
+        }
+    }
+    EXPECT_GT(hills, 100);
 }
 
 TEST(HorseBody, MovesWithoutJumps) {

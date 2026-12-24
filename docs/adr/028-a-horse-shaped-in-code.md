@@ -17,6 +17,6 @@ The horse is on screen for most of the game, and was made of rigid parts whose h
 
 - The game downloads 0.5 MB more.
 - Tests check that hooves stay on the ground, move with it, and never jump between gaits.
-- Hooves follow flat ground. On a slope, some float or sink a little.
+- Each hoof reaches for the ground under it, and the body leans with the hill. Tests check this up to 30 degrees and on the real map.
 - Mane and reins follow the neck and do not swing.
 - A better model can replace the shape without touching the movement, as long as it has the same joints.
