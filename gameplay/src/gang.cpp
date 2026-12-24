@@ -140,14 +140,14 @@ Result<Gang::Outlaw*> Gang::Add(PhysicsWorld& physics, Role role, const Vec3& at
     if (!walker) {
         return std::unexpected(walker.error());
     }
-    outlaw.walker = std::make_unique<Walker>(std::move(*walker));
+    outlaw.walker = std::make_unique<Walker>(*walker);
     if (mounted) {
         auto horse = Walker::Create(physics, HorseTuning(), start);
         if (!horse) {
             outlaw.walker->Remove(physics);
             return std::unexpected(horse.error());
         }
-        outlaw.horse = std::make_unique<Walker>(std::move(*horse));
+        outlaw.horse = std::make_unique<Walker>(*horse);
     }
     outlaws_.push_back(std::move(outlaw));
     return &outlaws_.back();
@@ -504,6 +504,9 @@ void Gang::StepRide(Outlaw& outlaw, const Target& target, PhysicsWorld& physics,
 }
 
 void Gang::StepDown(Outlaw& outlaw, PhysicsWorld& physics, float seconds) {
+    if (!outlaw.body) {
+        return;
+    }
     outlaw.down += seconds;
     outlaw.body->Step(physics);
     const bool settled = outlaw.down > 2.2F && outlaw.body->Speed(physics) < 1.2F;

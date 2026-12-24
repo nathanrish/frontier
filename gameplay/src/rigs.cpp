@@ -112,8 +112,8 @@ HumanLimbs PoseHuman(const Pose& root, const HumanLook& look, const HumanMotion&
     At(limbs, HumanLimb::Chest) = spine;
     const float nod = std::sin(motion.seconds * 3.1F) * 0.07F * motion.talking;
     At(limbs, HumanLimb::Head) =
-        spine * Pose{at({0.0F, 0.60F, -0.01F}), Pitch(-(upperLean * 0.8F) + nod +
-                                                      (0.5F * motion.swimming) - (0.25F * kneel))};
+        spine * Pose{at({0.0F, 0.60F, -0.01F}),
+                     Pitch(-(upperLean * 0.8F) + nod + (0.5F * motion.swimming) - (0.25F * kneel))};
 
     for (const float side : {1.0F, -1.0F}) {
         const auto& names = side > 0.0F ? kRightLimbs : kLeftLimbs;

@@ -14,7 +14,7 @@ struct PartShape {
 };
 
 // In the order of HumanLimb.
-const std::array<PartShape, std::tuple_size_v<HumanLimbs>> kHuman{
+constexpr std::array<PartShape, std::tuple_size_v<HumanLimbs>> kHuman{
     {{-1, SphereShape{0.13F}, {0.0F, 0.0F, 0.0F}, 14.0F, 0.0F, 0.0F},
      {0, CapsuleShape{0.14F, 0.12F}, {0.0F, 0.31F, 0.0F}, 26.0F, 0.55F, 0.35F},
      {1, SphereShape{0.115F}, {0.0F, 0.13F, 0.0F}, 5.0F, 0.60F, 0.60F},
@@ -27,9 +27,9 @@ const std::array<PartShape, std::tuple_size_v<HumanLimbs>> kHuman{
      {0, CapsuleShape{0.075F, 0.140F}, {0.0F, -0.215F, 0.0F}, 9.0F, 0.95F, 0.35F},
      {9, CapsuleShape{0.060F, 0.170F}, {0.0F, -0.235F, 0.0F}, 5.0F, 0.90F, 0.20F}}};
 
-const PartShape kHorseUpperLeg{
+constexpr PartShape kHorseUpperLeg{
     0, CapsuleShape{0.085F, 0.170F}, {0.0F, -0.26F, 0.0F}, 16.0F, 0.75F, 0.15F};
-const PartShape kHorseLowerLeg{
+constexpr PartShape kHorseLowerLeg{
     0, CapsuleShape{0.050F, 0.210F}, {0.0F, -0.28F, 0.0F}, 9.0F, 0.90F, 0.15F};
 
 Vec3 Scaled(const Vec3& v, float scale) {

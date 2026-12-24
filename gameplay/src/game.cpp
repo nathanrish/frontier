@@ -443,6 +443,9 @@ void Game::StepFalls(float step) {
 }
 
 void Game::StartOver() {
+    if (!fall_) {
+        return;
+    }
     PhysicsWorld& physics = collision_->Physics();
     if (horseFall_) {
         horseRiseFrom_.reset();
@@ -899,7 +902,7 @@ Pose Game::Seat(const AnimalMotion& motion) const {
 }
 
 void Game::DrawPeople(RenderScene& scene) {
-    if (RealisticPeople()) {
+    if (cast_ && RealisticPeople()) {
         DrawCast(*cast_, scene);
         return;
     }
@@ -1014,7 +1017,7 @@ void Game::DrawHorses(RenderScene& scene) {
 }
 
 Vec3 Game::Muzzle(const HumanDraw& person) const {
-    if (!RealisticPeople() || person.limbs) {
+    if (!cast_ || !RealisticPeople() || person.limbs) {
         return MuzzleOf(person);
     }
     std::vector<JointMatrix> unused;

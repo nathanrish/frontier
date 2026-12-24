@@ -34,8 +34,7 @@ float MassOf(const Thing& thing) {
     case ThingKind::Barrel: return 26.0F;
     case ThingKind::Powder: return 30.0F;
     case ThingKind::Dynamite: return 1.0F;
-    default:
-        return std::clamp(thing.size.x * thing.size.y * thing.size.z * 420.0F, 1.5F, 160.0F);
+    default: return std::clamp(thing.size.x * thing.size.y * thing.size.z * 420.0F, 1.5F, 160.0F);
     }
 }
 
@@ -71,8 +70,8 @@ void Wreckage::Break(PhysicsWorld& physics, Thing& thing, Effects& effects) {
     const bool crate = thing.kind == ThingKind::Crate;
     const int count = crate ? 10 : 9;
     for (int i = 0; i < count; ++i) {
-        const float turn = static_cast<float>(i) / static_cast<float>(count) * 2.0F *
-                           std::numbers::pi_v<float>;
+        const float turn =
+            static_cast<float>(i) / static_cast<float>(count) * 2.0F * std::numbers::pi_v<float>;
         const Vec3 out{std::cos(turn), random_.Range(-0.4F, 0.9F), std::sin(turn)};
         const Pose at = Pose{thing.current.position, thing.current.rotation} *
                         Pose{out * 0.25F, YawRotation(-turn)};

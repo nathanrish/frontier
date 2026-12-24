@@ -93,10 +93,11 @@ TEST_F(ActionTest, StructuresStandUntilBlownUp) {
 TEST_F(ActionTest, PeopleAndHorsesFallWhole) {
     const Pose root{{30.0F, 0.0F, 30.0F}, YawRotation(0.7F)};
     const HumanLimbs person = PoseHuman(root, {}, {.phase = 1.0F, .stride = 2.0F});
-    const auto rider = HumanTumble::Start(*physics, person,
-                                          HumanParts(person, 1.0F, {9.0F, 5.0F, 0.0F}));
+    const auto rider =
+        HumanTumble::Start(*physics, person, HumanParts(person, 1.0F, {9.0F, 5.0F, 0.0F}));
     const HorseLimbs standing = PoseHorse({{36.0F, 0.0F, 36.0F}}, {.phase = 2.0F, .stride = 3.0F});
-    const auto horse = HorseTumble::Start(*physics, standing, HorseParts(standing, {8.0F, 1.0F, 0.0F}));
+    const auto horse =
+        HorseTumble::Start(*physics, standing, HorseParts(standing, {8.0F, 1.0F, 0.0F}));
     ASSERT_TRUE(rider.has_value());
     ASSERT_TRUE(horse.has_value());
     HumanTumble fallen = *rider;
