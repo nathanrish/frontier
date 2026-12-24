@@ -27,6 +27,7 @@ async function plantCharacter(page, text) {
 }
 
 test('makes a character, plays with it, and keeps it', async ({ page }) => {
+  if (software) test.setTimeout(900_000); // It loads the game three times.
   const { problems } = await open(page, PLAY);
   await page.locator('#change').click();
   await expect(page.locator('#creator')).toBeVisible();
@@ -62,11 +63,15 @@ test('makes a character, plays with it, and keeps it', async ({ page }) => {
 });
 
 test('opens the creator in play, and takes changes back', async ({ page }) => {
+  if (software) test.setTimeout(900_000);
   const { problems } = await open(page, PLAY);
   await page.locator('#start').click();
   const before = await character(page);
   await tap(page, 'KeyC');
   await expect(page.locator('#creator')).toBeVisible();
+  await page.setViewportSize({ width: 640, height: 300 }); // Even a low window has room for the buttons.
+  await page.locator('#creator-title').scrollIntoViewIfNeeded();
+  await expect(page.locator('#keep')).toBeInViewport({ ratio: 1 });
   await page.locator('#surprise').click();
   await expect.poll(() => character(page)).not.toEqual(before);
   await page.locator('#undo').click();

@@ -86,4 +86,12 @@ body.posing #frontier-canvas { cursor: grab; }
   #creator header { padding-top: 12px; }
   #turntable { bottom: auto; top: 12px; left: 50%; }
 }
+/* Too low for fixed rows above and below the choices: all of it scrolls, buttons first. */
+@media (max-height: 480px) {
+  #creator { overflow-y: auto; }
+  #creator > * { flex: none; }
+  #creator header { padding-top: 10px; }
+  #creator footer { padding-block: 0 12px; border: 0; }
+  #choices { order: 1; overflow: visible; }
+}
 @media (prefers-reduced-motion: reduce) { #toast, #strain, #hurt, #health i { transition: none; } }
