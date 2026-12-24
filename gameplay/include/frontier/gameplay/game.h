@@ -8,6 +8,7 @@
 #include "frontier/gameplay/models.h"
 #include "frontier/gameplay/person.h"
 #include "frontier/gameplay/player.h"
+#include "frontier/gameplay/player_body.h"
 #include "frontier/gameplay/quest.h"
 #include "frontier/gameplay/save.h"
 #include "frontier/gameplay/settlement.h"
@@ -74,6 +75,22 @@ public:
     /// Realistic people from the page. Until they and their images are there, simple ones stand in.
     [[nodiscard]] Result<void> SetPeople(std::span<const std::byte> file);
 
+    /// The player's own body: its shapes first, then what it wears, piece by piece. An empty file
+    /// takes a piece off. ShapePlayer makes the changes visible.
+    [[nodiscard]] Result<void> SetPlayerBody(std::span<const std::byte> file);
+    [[nodiscard]] Result<void> DressPlayer(PlayerBody::Slot slot, std::span<const std::byte> file);
+    void ShapePlayer(const PlayerShape& shape);
+
+    /// How the player is shown while their character is being changed.
+    struct Portrait {
+        float turn{0.0F};  ///< Radians from facing the camera.
+        float close{0.0F}; ///< 0 shows the whole body, 1 the face.
+        float aside{0.0F}; ///< Where they stand, in half heights of the view right of the middle.
+    };
+    /// Shows the player from the front, or goes back to the game. Returns false when this is no
+    /// moment for it, as in a fight.
+    bool ShowPortrait(const std::optional<Portrait>& portrait);
+
     /// The realistic horse from the page. The simple one stands in until it is there.
     [[nodiscard]] Result<void> SetHorse(std::span<const std::byte> file);
 
@@ -127,7 +144,17 @@ private:
         InstancesHandle identity;
     };
 
+    /// Where the player stands for their portrait, and from where they are seen.
+    struct Studio {
+        Vec3 position{0.0F};
+        float yaw{0.0F}; ///< Of the camera.
+    };
+
     [[nodiscard]] const Vec3& PlayerPosition() const;
+    [[nodiscard]] bool MayPose() const;
+    [[nodiscard]] Studio FindStudio() const;
+    void PlacePortraitCamera();
+    [[nodiscard]] Result<void> UploadRider(Renderer& renderer);
     void StepPlayer(float step);
     void StepHorse(float step);
     /// Starts, follows and ends the ambush.
@@ -190,6 +217,11 @@ private:
     std::optional<Figure> figure_; ///< Only with the `figures` setting.
     std::optional<Cast> cast_;
     std::optional<HorseBody> horseBody_;
+    std::optional<PlayerBody> playerBody_;
+    PlayerShape playerShape_;
+    bool reshaped_{false}; ///< The player's new body is not on the GPU yet.
+    std::optional<Portrait> portrait_;
+    Studio studio_;
     std::vector<HorseDraw> horses_; ///< To draw this frame.
     std::vector<HumanDraw> people_;
 

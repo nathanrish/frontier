@@ -25,6 +25,7 @@ BONES = ["Hips", "LowerBack", "Spine", "Spine1", "Neck", "Neck1", "Head",
          "LeftShoulder", "LeftArm", "LeftForeArm", "LeftHand", "LThumb", "LeftFingerBase", "LeftHandFinger1",
          "RightUpLeg", "RightLeg", "RightFoot", "RightToeBase", "LeftUpLeg", "LeftLeg", "LeftFoot", "LeftToeBase"]
 SIZE, DETAIL = 1024, 512
+RIDER = 0
 FIRST_LAYER = 13  # After the layers of pack_assets.py.
 
 SYSTEM = "packs/makehuman_system_assets/"
@@ -358,7 +359,8 @@ def grow_beard(skin, body, color, length):
              for i in range(layers)]
     return Part("beard", np.concatenate(grown), np.tile(base.uvs, (layers, 1)),
                 np.concatenate([base.triangles + i * count for i in range(layers)]), np.tile(base.joints, (layers, 1)),
-                np.concatenate([base.source + i * (base.source.max() + 1) for i in range(layers)]), image=base.image)
+                np.concatenate([base.source + i * (base.source.max() + 1) for i in range(layers)]), image=base.image,
+                moves=None if base.moves is None else np.tile(base.moves, (layers, 1, 1)))
 
 
 def paint_skin(root, person, body):
@@ -658,6 +660,10 @@ def pack_mesh(mesh, ground):
 def make(task):
     root, index = task
     person = PEOPLE[index]
+    if index == RIDER:  # The player: pack_player.py. The movements are fitted to this body.
+        body = Body(root / "mpfb", BONES).shape(*person["shape"])
+        ground = body.points[:13380, 1].min() - 0.12
+        return None, None, [], np.array([(body.joint(name) - [0, ground, 0]) * SCALE for name in BONES])
     body, clothes, face, ground = build(root, person)
     print(person["name"])
     for part, _, _ in clothes + face:
@@ -759,16 +765,9 @@ def pack_clips(clips):
     return out
 
 
-def main():
-    root, out = Path(sys.argv[1]), Path(sys.argv[2])
-    chosen = [i for i, p in enumerate(PEOPLE) if len(sys.argv) < 4 or p["name"] == sys.argv[3]]
-    with ProcessPoolExecutor(min(len(chosen), 6)) as pool:
-        made = dict(zip(chosen, pool.map(make, [(root, i) for i in chosen])))
-    materials = out / "materials"
-    materials.mkdir(parents=True, exist_ok=True)
-    (out / "models").mkdir(exist_ok=True)
+def parents_of(bones):
     parents = [-1]
-    for name in BONES[1:]:
+    for name in bones[1:]:
         up = {"RightUpLeg": "Hips", "LeftUpLeg": "Hips", "RThumb": "RightHand", "LThumb": "LeftHand", "LowerBack": "Hips",
               "Spine": "LowerBack", "Spine1": "Spine", "Neck": "Spine1", "Neck1": "Neck", "Head": "Neck1"}.get(name)
         for side in ("Right", "Left"):
@@ -776,7 +775,20 @@ def main():
                      "FingerBase": "RightHand", "HandFinger1": "RightFingerBase", "Leg": "RightUpLeg", "Foot": "RightLeg", "ToeBase": "RightFoot"}
             if up is None and name.startswith(side):
                 up = chain[name[len(side):]].replace("Right", side)
-        parents.append(BONES.index(up))
+        parents.append(bones.index(up))
+    return parents
+
+
+def main():
+    root, out = Path(sys.argv[1]), Path(sys.argv[2])
+    chosen = [i for i, p in enumerate(PEOPLE) if i == RIDER or len(sys.argv) < 4 or p["name"] == sys.argv[3]]
+    with ProcessPoolExecutor(min(len(chosen), 6)) as pool:
+        made = dict(zip(chosen, pool.map(make, [(root, i) for i in chosen])))
+    materials = out / "materials"
+    materials.mkdir(parents=True, exist_ok=True)
+    (out / "models").mkdir(exist_ok=True)
+    parents = parents_of(BONES)
+    first = made.pop(RIDER)[3]
     for i, (outfit, _, _, _) in made.items():
         save_layer(materials, f"person{i}", *outfit)
     for sheet in sorted({i // 2 for i in made}):
@@ -787,7 +799,6 @@ def main():
                 color.paste(made[i][1][0], (SIZE // 2 * (i % 2), 0))
                 detail[:, SIZE // 2 * (i % 2):][:, :SIZE // 2] = made[i][1][1]
         save_layer(materials, f"heads{sheet}", color, detail)
-    first = made[chosen[0]][3]
     data = struct.pack("<III", 0x504C5046, len(BONES), len(made)) + np.array(parents, "<i4").tobytes()
     for _, (_, _, meshes, rest) in sorted(made.items()):
         data += (rest * [-1, 1, -1]).astype("<f4").tobytes() + b"".join(meshes)

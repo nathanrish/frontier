@@ -48,6 +48,12 @@ try {
       await page.waitForFunction(() => globalThis.frontier.status().placed);
       await settle();
     },
+    // A character, as JSON with ~ for : and only what differs from the usual one.
+    wear: async (json) => page.evaluate(async (change) => {
+      const { DEFAULT } = await import('./character.js');
+      await globalThis.frontier.wear({ ...DEFAULT, ...change });
+    }, JSON.parse(json.replaceAll('~', ':'))),
+    press: (selector) => page.locator(selector).click(),
     wait: (ms) => page.waitForTimeout(Number(ms)),
     shot: () => page.screenshot({ path: `${prefix}${shots++}.png` }),
     status: async () => console.log(JSON.stringify(await page.evaluate(() => globalThis.frontier.status()))),

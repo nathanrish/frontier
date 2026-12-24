@@ -7,6 +7,7 @@
 #include <array>
 #include <cstddef>
 #include <span>
+#include <utility>
 #include <vector>
 
 namespace frontier {
@@ -14,7 +15,7 @@ namespace frontier {
 inline constexpr std::size_t kBodies = static_cast<std::size_t>(Body::kCount);
 
 /// The realistic people, with their skeletons and recorded movements, as packed by
-/// tools/pack_people.py.
+/// tools/pack_people.py. The file leaves out the rider, who is the player: see PlayerBody.
 class Cast {
 public:
     static constexpr std::size_t kLevels = 2; ///< Full detail, and a light version for afar.
@@ -23,6 +24,11 @@ public:
 
     /// Fails on anything malformed.
     [[nodiscard]] static Result<Cast> Parse(std::span<const std::byte> file);
+
+    /// The rider looks the same from near and afar, because the camera never leaves them behind.
+    void SetRider(Skeleton skeleton, Model model) {
+        members_.front() = {std::move(skeleton), {std::move(model), {}}};
+    }
 
     [[nodiscard]] const Model& ModelOf(Body body, std::size_t level) const {
         return members_[static_cast<std::size_t>(body)].levels[level];

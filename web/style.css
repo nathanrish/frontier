@@ -46,4 +46,40 @@ kbd { display: inline-block; min-width: 1.2em; margin: 0 1px; padding: 1px 6px; 
 #title dl div { display: flex; gap: 16px; padding: 3px 0; }
 #title dt { width: 150px; }
 #title dd { margin: 0; }
+
+#creator { position: fixed; inset: 0 auto 0 0; box-sizing: border-box; display: flex; flex-direction: column; width: min(400px, 100vw); background: rgb(29 23 18 / 90%); }
+#creator header { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 22px 24px 12px; }
+#creator h2 { margin: 0; font: 700 27px/1.2 Georgia, serif; outline: none; }
+#creator footer { display: flex; gap: 10px; padding: 14px 24px 18px; border-top: 1px solid rgb(241 228 200 / 20%); }
+#choices { flex: 1; min-height: 0; padding: 0 24px 20px; overflow-y: auto; scrollbar-color: rgb(241 228 200 / 35%) transparent; }
+#choices h3 { margin: 24px 0 2px; padding-bottom: 5px; border-bottom: 1px solid rgb(241 228 200 / 20%); font: 700 18px/1.3 Georgia, serif; color: #e6a673; }
+#choices h3:first-child { margin-top: 4px; }
+#choices fieldset { margin: 13px 0 0; padding: 0; border: 0; }
+#choices legend, #choices .slider span { padding: 0; font-size: 14px; opacity: .85; }
+#choices .options { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+#choices .options label { position: relative; cursor: pointer; }
+#choices .options input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
+#choices .options span { display: block; padding: 5px 11px; border: 1px solid rgb(241 228 200 / 35%); border-radius: 4px; font-size: 14px; line-height: 1.4; }
+#choices .options .swatch { width: 26px; height: 26px; padding: 0; border-radius: 50%; }
+#choices .options label:hover span { border-color: var(--paper); }
+#choices .options input:checked + span { border-color: var(--rust); background: var(--rust); color: var(--ink); }
+#choices .options input:checked + .swatch { border-color: var(--ink); background: var(--color); box-shadow: 0 0 0 3px var(--rust); }
+#choices .swatches { gap: 7px; }
+#choices .options .swatch { background: var(--color); }
+#choices .options input:focus-visible + span { outline: 2px solid var(--paper); outline-offset: 3px; }
+#choices .slider { display: grid; grid-template-columns: 96px 1fr 34px; align-items: center; gap: 10px; margin-top: 10px; }
+#choices output { font-size: 14px; font-variant-numeric: tabular-nums; text-align: right; }
+#creator input[type=range], #turntable input { width: 100%; accent-color: var(--rust); }
+#creator button, #turntable button { padding: 7px 14px; border: 1px solid rgb(241 228 200 / 55%); border-radius: 4px; background: transparent; color: var(--paper); font: 600 14px/1.4 system-ui, sans-serif; cursor: pointer; }
+#creator #keep, #turntable button[aria-pressed=true] { border-color: var(--rust); background: var(--rust); color: var(--ink); }
+#creator button:hover, #creator button:focus-visible, #turntable button:hover, #turntable button:focus-visible { outline: 2px solid var(--paper); outline-offset: 2px; }
+#choices .wide { margin-top: 13px; }
+#turntable { position: fixed; bottom: 20px; left: calc(50% + 200px); display: flex; gap: 14px; align-items: center; transform: translateX(-50%); padding: 8px 14px; border-radius: 6px; background: rgb(29 23 18 / 72%); font-size: 14px; }
+#turntable label { display: flex; gap: 10px; align-items: center; width: 210px; }
+body.posing #frontier-canvas { cursor: grab; }
+@media (max-width: 700px) {
+  #creator { inset: 46vh 0 0; width: 100vw; }
+  #creator header { padding-top: 12px; }
+  #turntable { bottom: auto; top: 12px; left: 50%; }
+}
 @media (prefers-reduced-motion: reduce) { #toast, #hurt, #health i { transition: none; } }

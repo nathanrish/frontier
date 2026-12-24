@@ -16,3 +16,4 @@ ADR-001 to ADR-016 are in the [handover](../handover/04_ADRS.md). Decisions made
 - [ADR-028: A horse shaped and moved by code](028-a-horse-shaped-in-code.md)
 - [ADR-029: Pictures of distant trees](029-pictures-of-distant-trees.md)
 - [ADR-030: A gunfight with bodies that really fall](030-gunfight-and-tumbling-bodies.md)
+- [ADR-032: A character of one's own](032-a-character-of-ones-own.md)

@@ -134,6 +134,40 @@ EMSCRIPTEN_KEEPALIVE bool frontier_set_people(const std::byte* data, std::size_t
     return g_app != nullptr && g_app->game.SetPeople(std::span(data, size)).has_value();
 }
 
+/// The player's own body from tools/pack_player.py: its shapes, and each thing it wears by its
+/// PlayerBody::Slot. No bytes take that slot's piece off.
+EMSCRIPTEN_KEEPALIVE bool frontier_set_player_body(const std::byte* data, std::size_t size) {
+    return g_app != nullptr && g_app->game.SetPlayerBody(std::span(data, size)).has_value();
+}
+
+EMSCRIPTEN_KEEPALIVE bool frontier_dress_player(std::uint32_t slot, const std::byte* data,
+                                                std::size_t size) {
+    return g_app != nullptr && slot < frontier::PlayerBody::kSlots &&
+           g_app->game
+               .DressPlayer(static_cast<frontier::PlayerBody::Slot>(slot), std::span(data, size))
+               .has_value();
+}
+
+/// Numbers in the order of PlayerShape. Also shows what was put on or taken off before.
+EMSCRIPTEN_KEEPALIVE void frontier_shape_player(const float* numbers, std::size_t count) {
+    if (g_app != nullptr) {
+        g_app->game.ShapePlayer(frontier::PlayerShape::From(std::span(numbers, count)));
+    }
+}
+
+/// Shows the player from the front. Returns false when this is no moment for it.
+EMSCRIPTEN_KEEPALIVE bool frontier_portrait(float turn, float close, float aside) {
+    return g_app != nullptr &&
+           g_app->game.ShowPortrait(
+               frontier::Game::Portrait{.turn = turn, .close = close, .aside = aside});
+}
+
+EMSCRIPTEN_KEEPALIVE void frontier_end_portrait() {
+    if (g_app != nullptr) {
+        g_app->game.ShowPortrait(std::nullopt);
+    }
+}
+
 /// The horse from tools/shape_horse.py. Returns false when it is not valid.
 EMSCRIPTEN_KEEPALIVE bool frontier_set_horse(const std::byte* data, std::size_t size) {
     return g_app != nullptr && g_app->game.SetHorse(std::span(data, size)).has_value();

@@ -90,7 +90,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [game, smoke] # Drawing without a GPU is slow, so two machines share the tests.
+        suite: [game, smoke, creator] # Drawing without a GPU is slow, so several machines share the tests.
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

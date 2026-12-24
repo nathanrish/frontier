@@ -1,9 +1,12 @@
 // Browser bootstrap (ADR-012): load the WASM runtime, pass it the URL settings, and connect it to
 // the page. All engine and game logic lives in C++.
 import { createAudio, SOUND_SLOTS } from './audio.js';
+import { DEFAULT, parse } from './character.js';
+import { createCreator } from './creator.js';
 import { createInterface } from './interface.js';
-import { deleteSave, loadSave, storeSave } from './saves.js';
+import { deleteSave, loadCharacter, loadSave, storeCharacter, storeSave } from './saves.js';
 import { createScans, SCAN_LAYERS } from './scans.js';
+import { createWardrobe } from './wardrobe.js';
 
 const byId = (id) => document.getElementById(id);
 const query = new URLSearchParams(location.search);
@@ -53,7 +56,7 @@ function keepSaved(module, status) {
 }
 
 /** The opening card. It goes away on the first click or key press. */
-function showTitle(continuing, begin) {
+function showTitle(continuing, begin, change) {
   byId('start').textContent = continuing ? 'Continue' : 'Start';
   byId('fresh').hidden = !continuing;
   byId('fresh').addEventListener('click', async (event) => {
@@ -62,8 +65,11 @@ function showTitle(continuing, begin) {
     query.set('fresh', '1');
     location.search = query;
   });
+  byId('change').addEventListener('click', change);
   const dismiss = (event) => {
-    if (event.target === byId('fresh')) return;
+    if (event.target === byId('fresh') || event.target === byId('change')) return;
+    // Enter and Tab on a button are for the button.
+    if (event.type === 'keydown' && (event.code === 'Tab' || event.target instanceof HTMLButtonElement)) return;
     byId('title').hidden = true;
     removeEventListener('click', dismiss);
     removeEventListener('keydown', dismiss);
@@ -72,9 +78,20 @@ function showTitle(continuing, begin) {
     if (event.type === 'click') byId('frontier-canvas').requestPointerLock?.()?.catch?.(() => {});
     begin();
   };
-  addEventListener('click', dismiss);
-  addEventListener('keydown', dismiss);
-  byId('title').hidden = false;
+  const show = () => {
+    addEventListener('click', dismiss);
+    addEventListener('keydown', dismiss);
+    byId('title').hidden = false;
+  };
+  show();
+  return {
+    show,
+    hide() {
+      removeEventListener('click', dismiss);
+      removeEventListener('keydown', dismiss);
+      byId('title').hidden = true;
+    },
+  };
 }
 
 async function start() {
@@ -102,7 +119,9 @@ async function start() {
   };
   const audio = createAudio(sound);
 
-  const scans = query.get('scans') === '0' ? { state: () => 'off' } : createScans(module, SCAN_LAYERS);
+  const kept = await loadCharacter();
+  const wardrobe = createWardrobe(module, kept === null ? DEFAULT : parse(kept));
+  const scans = query.get('scans') === '0' ? { state: () => 'off' } : createScans(module, SCAN_LAYERS, wardrobe);
 
   // Diagnostics surface used by the browser tests and the console.
   globalThis.frontier = {
@@ -111,6 +130,8 @@ async function start() {
     sound,
     audioState: audio.state,
     scans: scans.state,
+    character: wardrobe.character,
+    wear: wardrobe.wear,
     save: () => module.UTF8ToString(module._frontier_save()),
     simulateDeviceLoss: () => module._frontier_simulate_device_loss(),
     setCamera: (x, y, z, yaw, pitch) => module._frontier_set_camera(x, y, z, yaw, pitch),
@@ -120,6 +141,12 @@ async function start() {
   // The right button aims, so it must not open a menu.
   byId('frontier-canvas').addEventListener('contextmenu', (event) => event.preventDefault());
 
+  const creator = createCreator(module, {
+    wear: wardrobe.wear,
+    character: wardrobe.character,
+    keep: (character) => storeCharacter(JSON.stringify(character)),
+  });
+
   let diagnostics = query.get('hud') === '1';
   addEventListener('keydown', (event) => {
     if (event.code === 'F3') {
@@ -128,10 +155,23 @@ async function start() {
       byId('hud').textContent = '';
     } else if (event.code === 'KeyM' && !event.repeat && !event.ctrlKey && !event.metaKey) {
       overlay.toast(audio.toggleMute() ? 'Sound off' : 'Sound on');
+    } else if (event.code === 'KeyC' && playing && byId('title').hidden && !creator.isOpen()
+      && !event.repeat && !event.ctrlKey && !event.metaKey) {
+      openCreator(() => byId('frontier-canvas').focus());
     }
   });
 
   const overlay = createInterface();
+  function openCreator(after) {
+    if (scans.state() === 'off' || scans.state() === 'failed') {
+      overlay.toast('The realistic people are not loaded');
+    } else if (creator.open(after)) {
+      return true;
+    } else {
+      overlay.toast('Not now');
+    }
+    return false;
+  }
   const playing = telemetry().state !== 'failed' && !status().flying;
   if (playing) {
     const saved = query.has('fresh') ? null : await loadSave();
@@ -139,7 +179,7 @@ async function start() {
     history.replaceState(null, '', `${location.pathname}${query.size ? `?${query}` : ''}`);
     const continuing = saved !== null && restore(saved);
     globalThis.frontier.saveNow = keepSaved(module, status);
-    showTitle(continuing, audio.start);
+    const title = showTitle(continuing, audio.start, () => { if (openCreator(title.show)) title.hide(); });
   } else {
     addEventListener('pointerdown', audio.start, { once: true });
   }
@@ -158,6 +198,7 @@ async function start() {
       if (diagnostics) renderDiagnostics(t);
       if (playing) {
         overlay.show(t.game);
+        if (creator.isOpen()) byId('play').hidden = true;
         if (t.game.progress > lastProgress) overlay.toast(t.game.objective);
         lastProgress = t.game.progress;
       }

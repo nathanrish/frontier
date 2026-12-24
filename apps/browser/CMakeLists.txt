@@ -26,7 +26,8 @@ endif()
 set(FRONTIER_DIST ${CMAKE_BINARY_DIR}/dist)
 set_target_properties(frontier PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${FRONTIER_DIST})
 
-set(FRONTIER_WEB_FILES index.html bootstrap.js audio.js interface.js saves.js scans.js scan_worker.js style.css)
+set(FRONTIER_WEB_FILES index.html style.css bootstrap.js audio.js character.js creator.js interface.js player_images.js
+    saves.js scans.js scan_worker.js wardrobe.js)
 list(TRANSFORM FRONTIER_WEB_FILES PREPEND ${PROJECT_SOURCE_DIR}/web/ OUTPUT_VARIABLE web_sources)
 file(GLOB_RECURSE asset_files CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/assets/*)
 add_custom_command(

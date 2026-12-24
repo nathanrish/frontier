@@ -43,12 +43,13 @@ class Part:
     flags: tuple = (0, 0)  # how much the dye counts, whether it is skin
     dye: np.ndarray = None  # per corner, in place of the flag
     normals: np.ndarray = None
+    moves: np.ndarray = None  # corner x change of shape x 3, for the player's body
 
     def keep(self, triangles):
         used, index = np.unique(triangles, return_inverse=True)
         pick = lambda a: None if a is None else a[used]
         return replace(self, points=self.points[used], uvs=self.uvs[used], joints=self.joints[used],
-                       source=self.source[used], dye=pick(self.dye), normals=pick(self.normals),
+                       source=self.source[used], dye=pick(self.dye), normals=pick(self.normals), moves=pick(self.moves),
                        triangles=index.reshape(-1, 3))
 
     def smooth(self):

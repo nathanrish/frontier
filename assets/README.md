@@ -103,7 +103,7 @@ python -X utf8 -I tools/shape_horse.py assets
 
 ## People
 
-[pack_people.py](../tools/pack_people.py) makes six dressed people from two sources:
+[pack_people.py](../tools/pack_people.py) makes five dressed people, and [pack_player.py](../tools/pack_player.py) the body and wardrobe of the player's own character, from two sources:
 
 | Source | Licence | Used for |
 | --- | --- | --- |
@@ -112,16 +112,18 @@ python -X utf8 -I tools/shape_horse.py assets
 
 > The motion data used in this project was obtained from mocap.cs.cmu.edu. The database was created with funding from NSF EIA-0196217.
 
-Hats, scarves, the waistcoat, beards, dust and wear are made by the script. Two beards in the MakeHuman packs name the AGPL in their own files, so they are not used. Check the header of each `.mhclo` file before adding a piece.
+Hats, scarves, the waistcoat, beards, dust and wear are made by the script. Some pieces in the MakeHuman packs name the AGPL in their own files, among them two beards and three pairs of boots. They are not used. Check the header of each `.mhclo` file before adding a piece.
 
 - `materials/person<n>-*`: clothes, hat and hands of one person.
 - `materials/heads<n>-*`: faces and hair of two people, side by side.
+- `player/`: the player's character in pieces. `.bin` files hold a piece's mesh and how it follows the body. `-shade` images hold light, and how much of a second colour there is, `-marks` transparency and colour regions, and `-detail` relief.
 - `models/people.bin`: bodies in two levels of detail, with skin weights, skeletons and movements.
 
-To make them again, put the sources in the directories below, then run the script. It needs Pillow and numpy, and takes about a minute.
+To make them again, put the sources in the directories below, then run the scripts. They need Pillow and numpy. The first takes about a minute, the second about five.
 
 ```powershell
 python -X utf8 -I tools/pack_people.py <download directory> assets
+python -X utf8 -I tools/pack_player.py <download directory> assets
 ```
 
 - `mpfb/`: `3dobjs/base.obj`, `rigs/` and `targets/` from `src/mpfb/data` in the MakeHuman repository.
@@ -130,6 +132,7 @@ python -X utf8 -I tools/pack_people.py <download directory> assets
 
 ```text
 e7fb9e4760aae50c910045c74e7fce66  makehuman_system_assets_cc0.zip
+bd629461c8214dbd3cc431a35496eb40  pants01_cc0.zip
 0904e1dc2047840a02a85aec88f3e24e  shoes01_cc0.zip
 42a022aaceb87fa40f525d6e213905cc  skirts01_cc0.zip
 16538c186d25bdaf585288bfec95ec55  suits01_cc0.zip
