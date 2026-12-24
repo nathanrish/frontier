@@ -347,6 +347,29 @@ MeshData CardOak(bool full) {
     return mesh;
 }
 
+/// One flat outline that shows a whole tree. Size, foot and rows match tools/picture_trees.py.
+MeshData TreePicture(std::span<const Vec2> outline, float size, float foot, float row) {
+    MeshData mesh;
+    for (const Vec2& corner : outline) {
+        const Vec2 uv{0.5F + (corner.x / size), 1.0F - ((corner.y - foot) / size)};
+        const float sway = 0.14F * std::clamp((corner.y - 1.0F) / 7.0F, 0.0F, 1.0F);
+        mesh.vertices.push_back({{corner.x, corner.y, 0.0F},
+                                 PackNormal({0.0F, 0.0F, 1.0F}, SurfaceKind::TreePicture),
+                                 PackColor(Vec3{1.0F}, sway),
+                                 PackUv((uv * 0.25F) + Vec2{0.0F, row})});
+    }
+    for (std::uint32_t i = 2; i < outline.size(); ++i) {
+        mesh.indices.insert(mesh.indices.end(), {0U, i - 1U, i});
+    }
+    return mesh;
+}
+constexpr std::array kOakOutline{Vec2{-0.6F, -0.4F}, Vec2{0.6F, -0.4F}, Vec2{4.9F, 3.0F},
+                                 Vec2{4.9F, 6.6F},   Vec2{2.4F, 9.2F},  Vec2{-2.4F, 9.2F},
+                                 Vec2{-4.9F, 6.6F},  Vec2{-4.9F, 3.0F}};
+constexpr std::array kPineOutline{Vec2{-0.5F, -0.4F}, Vec2{0.5F, -0.4F}, Vec2{3.2F, 0.5F},
+                                  Vec2{3.2F, 2.6F},   Vec2{0.6F, 10.7F}, Vec2{-0.6F, 10.7F},
+                                  Vec2{-3.2F, 2.6F},  Vec2{-3.2F, 0.5F}};
+
 MeshData CardShrub(bool full) {
     MeshBuilder builder;
     builder.SetSurface(SurfaceKind::LeafCard);
@@ -406,12 +429,12 @@ MeshData Shrub(int blobs, int detail) {
 
 PropMesh BuildPropMesh(PropKind kind) {
     switch (kind) {
-    case PropKind::Pine: return {Pine(5, 9, true), Pine(4, 7, false), {}};
-    case PropKind::Oak: return {Oak(1), Oak(0), {}};
-    case PropKind::DeadTree: return {DeadTree(6), DeadTree(3), {}};
-    case PropKind::Cactus: return {Cactus(8), Cactus(4), {}};
-    case PropKind::Boulder: return {Boulder(2), Boulder(0), {}};
-    case PropKind::Shrub: return {Shrub(4, 0), Shrub(1, 0), {}};
+    case PropKind::Pine: return {Pine(5, 9, true), Pine(4, 7, false), {}, {}};
+    case PropKind::Oak: return {Oak(1), Oak(0), {}, {}};
+    case PropKind::DeadTree: return {DeadTree(6), DeadTree(3), {}, {}};
+    case PropKind::Cactus: return {Cactus(8), Cactus(4), {}, {}};
+    case PropKind::Boulder: return {Boulder(2), Boulder(0), {}, {}};
+    case PropKind::Shrub: return {Shrub(4, 0), Shrub(1, 0), {}, {}};
     case PropKind::Count: break;
     }
     return {};
@@ -456,11 +479,15 @@ PropMesh BuildScannedPropMesh(PropKind kind, std::span<const MeshData> models) {
                        {0.88F, 1.45F, 1.6F}, {-0.07F, -0.12F, 0.0F});
     };
     switch (kind) {
-    case PropKind::Pine: return {CardPine(true), Pine(4, 7, false), CardPine(false)};
-    case PropKind::Oak: return {CardOak(true), Oak(0), CardOak(false)};
-    case PropKind::Shrub: return {CardShrub(true), Shrub(1, 0), CardShrub(false)};
+    case PropKind::Pine:
+        return {CardPine(true), Pine(4, 7, false), CardPine(false),
+                TreePicture(kPineOutline, 11.4F, -0.5F, 0.5F)};
+    case PropKind::Oak:
+        return {CardOak(true), Oak(0), CardOak(false),
+                TreePicture(kOakOutline, 10.4F, -0.5F, 0.0F)};
+    case PropKind::Shrub: return {CardShrub(true), Shrub(1, 0), CardShrub(false), {}};
     case PropKind::Boulder:
-        return {boulder(ScannedModel::Boulder), boulder(ScannedModel::DistantBoulder), {}};
+        return {boulder(ScannedModel::Boulder), boulder(ScannedModel::DistantBoulder), {}, {}};
     default: return BuildPropMesh(kind);
     }
 }

@@ -119,6 +119,18 @@ fn surface(in: MeshOutput) -> vec4f {
     s.roughness = look.z;
     s.reflectance = 0.04;
     s.translucency = select(0.0, 0.35, in.color.a > 0.0);
+    if (in.kind == TREE_IMAGE) {
+        // The picture holds the finished colour, and normals as seen by its camera. The card stands
+        // in the middle of its own shadow, so shadows are looked up a crown's width nearer the sun.
+        let layer = TREE_IMAGE - 1u;
+        let tilt = textureSampleGrad(scan_details, scan_sampler, in.uv, layer, own_x, own_y).xy * 2.0 - 1.0;
+        let right = vec3f(flat_normal.z, 0.0, -flat_normal.x);
+        s.albedo = in.color.rgb * textureSampleGrad(scan_colors, scan_sampler, in.uv, layer, own_x, own_y).rgb;
+        s.normal = normalize(right * tilt.x + vec3f(0.0, tilt.y, 0.0)
+            + flat_normal * sqrt(max(1.0 - dot(tilt, tilt), 0.0)));
+        s.roughness = 0.95;
+        return vec4f(apply_fog(shade(s, in.world + frame.sun_direction.xyz * 8.0), in.world), 1.0);
+    }
     if (scanned) {
         let facing = abs(cross(local_x, local_y));
         let layer = select(tiled_layer(in.kind), in.kind - 1u, own_image);

@@ -17,7 +17,8 @@ inline constexpr auto kScannedModels = static_cast<std::size_t>(ScannedModel::Co
 struct PropMesh {
     MeshData nearby;
     MeshData distant;
-    MeshData middle; ///< Only for props with leaf cards.
+    MeshData middle;  ///< Only for props with leaf cards.
+    MeshData picture; ///< Only for trees: stands in for `distant` in view, but not in shadows.
 };
 [[nodiscard]] PropMesh BuildPropMesh(PropKind kind);
 [[nodiscard]] MeshData BuildGrassMesh();

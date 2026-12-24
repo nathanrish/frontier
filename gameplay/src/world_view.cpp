@@ -127,6 +127,13 @@ Result<void> WorldView::UseScans(Renderer& renderer, std::span<const MeshData> m
         if (auto done = Replace(renderer, "prop-middle", mesh.middle, props_[kind].middle); !done) {
             return done;
         }
+        if (mesh.picture.vertices.empty()) {
+            continue;
+        }
+        if (auto done = Replace(renderer, "prop-picture", mesh.picture, props_[kind].picture);
+            !done) {
+            return done;
+        }
     }
     if (auto done = Replace(renderer, "grass", BuildGrassCards(), grassMesh_); !done) {
         return done;
@@ -244,8 +251,10 @@ void WorldView::ExtractProps(const Chunk& chunk, float distance, RenderScene& sc
         const float density = shrub ? quality_.vegetationDensity : 1.0F;
         const auto draw = [&](const PropBlock& block, float away) {
             const bool nearby = away < detailed;
-            const bool cards = leafy && nearby;
-            scene.statics.push_back({.mesh = !nearby                             ? meshes.distant
+            const bool pictured = scanned_ && !nearby && meshes.picture;
+            const bool cards = (leafy && nearby) || pictured;
+            scene.statics.push_back({.mesh = pictured                            ? meshes.picture
+                                             : !nearby                           ? meshes.distant
                                              : cards && away > kFullCardDistance ? meshes.middle
                                                                                  : meshes.nearby,
                                      .instances = batch.instances,

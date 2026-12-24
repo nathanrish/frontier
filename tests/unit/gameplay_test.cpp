@@ -134,6 +134,28 @@ TEST(Props, ScannedVersionsUseImagesAndKeepTheirSize) {
     EXPECT_FALSE(BuildGrassCards().indices.empty());
 }
 
+TEST(PropMeshes, PicturesOfTreesFitTheTreesTheyStandFor) {
+    const std::vector<MeshData> models(kScannedModels, BuildPropMesh(PropKind::Boulder).distant);
+    for (const PropKind kind : {PropKind::Oak, PropKind::Pine}) {
+        const PropMesh tree = BuildScannedPropMesh(kind, models);
+        ASSERT_FALSE(tree.picture.indices.empty());
+        EXPECT_LT(tree.picture.indices.size(), tree.distant.indices.size() / 10);
+        const Bounds card = tree.picture.ComputeBounds();
+        const Bounds whole = tree.nearby.ComputeBounds();
+        EXPECT_NEAR(card.max.y, whole.max.y, 0.6F);
+        EXPECT_LT(card.min.y, -0.3F); // Reaches into the ground, for trees on slopes.
+        EXPECT_EQ(card.min.z, card.max.z);
+        for (const Vertex& vertex : tree.picture.vertices) {
+            // The first of four pictures in a row, in the oak's or the pine's two rows.
+            EXPECT_LE(vertex.uv & 0xFFFFU, 0x4000U);
+            EXPECT_EQ((vertex.uv >> 16U) >= 0x8000U, kind == PropKind::Pine);
+            EXPECT_EQ(vertex.normal >> 24U,
+                      static_cast<std::uint32_t>(SurfaceKind::TreePicture) * 8U);
+        }
+    }
+    EXPECT_TRUE(BuildScannedPropMesh(PropKind::Shrub, models).picture.indices.empty());
+}
+
 TEST(Walker, WalksRunsAndTurns) {
     Session session;
     ASSERT_TRUE(session.Settle());

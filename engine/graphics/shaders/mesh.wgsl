@@ -2,6 +2,8 @@
 const FIRST_SCANNED = 9u;
 const FIRST_CARD = 12u; // cut out along the image's transparency
 const PERSON = 14u;     // from here on, image layers of people; see vs_skinned
+const TREE = 15u;       // a card that turns to the viewer; drawn as kind TREE_IMAGE
+const TREE_IMAGE = 23u;
 
 struct MeshVertex {
     @location(0) position: vec3f,
@@ -36,13 +38,33 @@ fn rotate(q: vec4f, v: vec3f) -> vec3f {
     return v + q.w * t + cross(q.xyz, t);
 }
 
+// The level direction from a thing to the camera.
+fn toward_viewer(instance: MeshInstance) -> vec3f {
+    let away = frame.camera_time.xz - instance.position.xz;
+    return vec3f(away, 0.0).xzy / max(length(away), 0.001);
+}
+
+// Moves to the picture taken from the side the viewer is on. There are eight, four in a row.
+fn tree_uv(uv: vec2f, instance: MeshInstance) -> vec2f {
+    let own = rotate(vec4f(-instance.rotation.xyz, instance.rotation.w), toward_viewer(instance));
+    let side = (i32(round(atan2(own.x, own.z) * 1.2732395)) + 8) % 8;
+    return uv + vec2f(f32(side % 4), f32(side / 4)) * 0.25;
+}
+
 fn place(vertex: MeshVertex, instance: MeshInstance) -> vec3f {
     var scale = instance.scale;
     if (instance.tint.a < 0.5) {
         let distance = length(instance.position.xz - frame.camera_time.xz);
         scale *= 1.0 - smoothstep(frame.wind.w * 0.7, frame.wind.w, distance);
     }
-    var world = rotate(instance.rotation, vertex.position * scale) + instance.position;
+    var offset = vertex.position * scale;
+    if (surface_kind(vertex) == TREE) {
+        let toward = toward_viewer(instance);
+        offset = vec3f(toward.z * offset.x, offset.y, -toward.x * offset.x);
+    } else {
+        offset = rotate(instance.rotation, offset);
+    }
+    var world = offset + instance.position;
     if (vertex.color.a > 0.0) {
         let phase = dot(instance.position.xz, vec2f(0.13, 0.17));
         let gust = 0.6 + 0.4 * sin(frame.camera_time.w * 0.7 - dot(world.xz, vec2f(0.03, 0.02)));
@@ -60,6 +82,11 @@ fn shape(vertex: MeshVertex, instance: MeshInstance) -> MeshOutput {
     out.local = vertex.position * instance.scale;
     out.kind = surface_kind(vertex);
     out.uv = vertex.uv;
+    if (out.kind == TREE) {
+        out.kind = TREE_IMAGE;
+        out.uv = tree_uv(vertex.uv, instance);
+        out.normal = toward_viewer(instance);
+    }
     // Glowing things carry a negative alpha to the fragment shader.
     let glowing = instance.tint.a > 0.6 && instance.tint.a < 0.9;
     out.color = vec4f(vertex.color.rgb * instance.tint.rgb * 2.0, select(vertex.color.a, -1.0, glowing));

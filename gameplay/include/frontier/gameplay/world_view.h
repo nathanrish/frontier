@@ -73,6 +73,7 @@ private:
         MeshHandle nearby;
         MeshHandle distant;
         MeshHandle middle;
+        MeshHandle picture;
     };
 
     [[nodiscard]] static PropGroup GroupProps(CellCoord coord, std::vector<Instance> instances);

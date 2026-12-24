@@ -31,7 +31,10 @@ enum class SurfaceKind : std::uint8_t {
     GrassCard,
     /// Part of a dressed body. The colour then holds the image layer, how much the instance's tint
     /// counts, and how much it looks like skin.
-    Person
+    Person,
+    /// A picture of a whole tree on a card that turns to the viewer. The image holds eight sides,
+    /// and the texture coordinates are those of the first.
+    TreePicture
 };
 
 /// Snorm8x4 from a direction; w holds the kind of surface.

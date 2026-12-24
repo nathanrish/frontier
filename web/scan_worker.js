@@ -1,7 +1,7 @@
 // Downloads and decodes surface images away from the main thread, and makes their smaller copies.
 const COLOR_SIZE = 1024;
 const DETAIL_SIZE = 512;
-const CUTOUTS = new Set(['foliage', 'grass', 'heads0', 'heads1', 'heads2']);
+const CUTOUTS = new Set(['foliage', 'grass', 'trees', 'heads0', 'heads1', 'heads2']);
 const SEE_THROUGH = new Set([...CUTOUTS, 'person0', 'person1', 'person2', 'person3', 'person4', 'person5']);
 
 const files = new Map(); // Kept compressed, for when the graphics device has to be rebuilt.
