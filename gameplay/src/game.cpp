@@ -180,8 +180,9 @@ bool Game::MayShoot() const {
 }
 
 bool Game::Aiming() const {
-    return MayShoot() && action_ != Action::Judge &&
-           (input_.secondaryDown || input_.IsDown(Key::Q));
+    // Beside a beaten Cole, Q lets him go instead.
+    return MayShoot() &&
+           (input_.secondaryDown || (action_ != Action::Judge && input_.IsDown(Key::Q)));
 }
 
 void Game::Say(std::string_view speaker, std::string_view text, float seconds) {
