@@ -37,7 +37,7 @@ public:
     [[nodiscard]] Vec3 Push(const Vec3& at) const;
 
 private:
-    [[nodiscard]] Vec3 At(float along, float across) const;
+    [[nodiscard]] Vec3 At(const SnowSlope& slope, float along, float across) const;
 
     std::shared_ptr<const TerrainField> field_;
     std::optional<SnowSlope> slope_;

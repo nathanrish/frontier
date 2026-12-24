@@ -29,9 +29,9 @@ bool Avalanche::Shake(const Vec3& blast) {
     return true;
 }
 
-Vec3 Avalanche::At(float along, float across) const {
-    const Vec2 aside{-slope_->direction.y, slope_->direction.x};
-    const Vec2 at = slope_->top + (slope_->direction * along) + (aside * across);
+Vec3 Avalanche::At(const SnowSlope& slope, float along, float across) const {
+    const Vec2 aside{-slope.direction.y, slope.direction.x};
+    const Vec2 at = slope.top + (slope.direction * along) + (aside * across);
     return field_->Ground(at.x, at.y);
 }
 
@@ -54,7 +54,7 @@ void Avalanche::Step(PhysicsWorld& physics, Wreckage& wreckage, Effects& effects
     while (due_ >= 1.0F) {
         due_ -= 1.0F;
         const float across = random_.Range(-slope_->halfWidth, slope_->halfWidth);
-        const Vec3 at = At(std::max(0.0F, front_ - random_.Range(0.0F, 7.0F)), across);
+        const Vec3 at = At(*slope_, std::max(0.0F, front_ - random_.Range(0.0F, 7.0F)), across);
         effects.SnowCloud(at + Vec3{0.0F, 1.2F, 0.0F},
                           (down * speed_ * random_.Range(0.45F, 0.95F)) +
                               Vec3{0.0F, random_.Range(1.0F, 5.0F), 0.0F});
