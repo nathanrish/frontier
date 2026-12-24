@@ -14,6 +14,7 @@ People were mannequins made of rigid parts. The direction is photorealistic, wit
 - **Images.** People use nine more layers of the existing image arrays, so all surfaces still share one set of bindings. A mesh corner names its layer, how far the cloth can be dyed, and whether it is skin.
 - **Skin.** Light wraps slightly past the edge of the shade, more in red than in blue. This costs a few instructions and no extra pass.
 - **Movement.** Clips hold only joint turns and the height of the hips, so one set fits every body.
+- **Actions.** Aiming, firing, reloading, crouching, being hit and giving up are worked out on top of the recorded movement. Arms and legs bend to reach a place, so a revolver points exactly where it is aimed and feet stay down. A falling body takes its limbs from the physics.
 - **Fallback.** The mannequins stay in the code. They show until the files have arrived, and when they cannot be used.
 
 ## Consequences

@@ -16,13 +16,16 @@ namespace frontier {
 namespace {
 
 std::optional<Key> ToKey(std::string_view code) {
-    constexpr std::array<std::pair<std::string_view, Key>, 14> kKeys{{{"KeyW", Key::W},
+    constexpr std::array<std::pair<std::string_view, Key>, 17> kKeys{{{"KeyW", Key::W},
                                                                       {"KeyA", Key::A},
                                                                       {"KeyS", Key::S},
                                                                       {"KeyD", Key::D},
                                                                       {"KeyQ", Key::Q},
                                                                       {"KeyE", Key::E},
+                                                                      {"KeyF", Key::F},
+                                                                      {"KeyG", Key::G},
                                                                       {"KeyH", Key::H},
+                                                                      {"KeyR", Key::R},
                                                                       {"Space", Key::Space},
                                                                       {"ShiftLeft", Key::Shift},
                                                                       {"ShiftRight", Key::Shift},
@@ -178,10 +181,15 @@ bool BrowserPlatform::OnMouse(int type, const EmscriptenMouseEvent& event) {
         }
         return false;
     }
+    const bool down = type == EMSCRIPTEN_EVENT_MOUSEDOWN;
+    if (event.button == 2 && input_.secondaryDown != down) {
+        input_.secondaryDown = down;
+        ++input_.eventCount;
+    }
     if (event.button != 0) {
         return false;
     }
-    const bool down = type == EMSCRIPTEN_EVENT_MOUSEDOWN;
+    input_.clicked = input_.clicked || (down && pointerLocked_);
     if (down && lockPointer_ && !pointerLocked_) {
         // The browser may refuse; dragging still turns the camera then.
         emscripten_request_pointerlock(canvas_.c_str(), false);

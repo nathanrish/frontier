@@ -33,5 +33,9 @@ Dry Creek's mail wagon never arrived. Talk to the marshal, ride out, and bring t
 | Space | Jump |
 | E | Talk, pick up, mount, dismount |
 | H | Whistle for the horse |
+| Right mouse or Q | Aim |
+| Left mouse or F | Shoot |
+| R | Reload |
+| G | Throw dynamite |
 | M | Sound on or off |
 | Esc | Free the mouse |

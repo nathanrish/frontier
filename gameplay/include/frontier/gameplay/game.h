@@ -3,6 +3,7 @@
 #include "frontier/gameplay/collision.h"
 #include "frontier/gameplay/creatures.h"
 #include "frontier/gameplay/figure.h"
+#include "frontier/gameplay/gunfight.h"
 #include "frontier/gameplay/horse.h"
 #include "frontier/gameplay/models.h"
 #include "frontier/gameplay/person.h"
@@ -18,6 +19,7 @@
 
 #include <array>
 #include <cstddef>
+#include <deque>
 #include <memory>
 #include <optional>
 #include <span>
@@ -41,6 +43,13 @@ struct SoundState {
     float progress{0.0F};  ///< Counter.
     float talk{0.0F};      ///< Counter.
     float whistle{0.0F};   ///< Counter.
+    float shots{0.0F};     ///< Counter.
+    float gangShots{0.0F}; ///< Counter.
+    float blasts{0.0F};    ///< Counter.
+    float breaks{0.0F};    ///< Counter. Wood giving way.
+    float hurts{0.0F};     ///< Counter.
+    float reloads{0.0F};   ///< Counter.
+    float tension{0.0F};   ///< A fight is going on.
 };
 
 /// The FRONTIER game: owns the world, applies the player's input to it, and turns it into what
@@ -80,15 +89,28 @@ public:
     void PlacePlayer(float x, float z);
     [[nodiscard]] const Camera& GetCamera() const noexcept { return camera_; }
     [[nodiscard]] const Settlement& Town() const noexcept { return town_; }
+    [[nodiscard]] const Gunfight& Fight() const noexcept { return fight_; }
 
 private:
-    enum class Action : std::uint8_t { None, Talk, Collect, Mount, Dismount };
-    /// A crate or barrel. It has a body only while there is ground under it.
-    struct Loose {
-        ModelPart part = ModelPart::Crate;
-        BodyTransform current;
-        BodyTransform previous;
-        BodyHandle body;
+    enum class Action : std::uint8_t { None, Talk, Collect, Mount, Dismount, Judge };
+    struct TimedLine {
+        Line line;
+        float seconds{3.0F};
+    };
+    /// The player off their feet, until they get up again.
+    struct Fall {
+        HumanTumble body;
+        float seconds{0.0F};
+        bool beaten{false}; ///< Out of health. The fight then starts over.
+    };
+    struct HorseFall {
+        HorseTumble body;
+        float seconds{0.0F};
+    };
+    struct Checkpoint {
+        Motion player;
+        Motion horse;
+        bool mounted{false};
     };
     struct Dialog {
         std::span<const Line> lines;
@@ -108,19 +130,41 @@ private:
     [[nodiscard]] const Vec3& PlayerPosition() const;
     void StepPlayer(float step);
     void StepHorse(float step);
-    void StepLoose();
+    /// Starts, follows and ends the ambush.
+    void StepStory(float step);
+    void StepFight(float step);
+    void StepFalls(float step);
+    void KnockDown(const Vec3& velocity, bool horseToo, bool beaten);
+    void StartOver();
+    void PrepareAmbush();
+    void Judge(Quest::Fate fate);
+    [[nodiscard]] bool MayShoot() const;
+    [[nodiscard]] bool Aiming() const;
+    [[nodiscard]] AnimalMotion HorseGait(float alpha) const;
+    [[nodiscard]] HumanDraw PlayerDraw(float alpha) const;
+    [[nodiscard]] bool RealisticPeople() const;
+    /// Where a rider sits, and where a shot leaves the barrel, on the bodies in use.
+    [[nodiscard]] Pose Seat(const AnimalMotion& motion) const;
+    [[nodiscard]] Vec3 Muzzle(const HumanDraw& person) const;
+    [[nodiscard]] HorseDraw PlayerHorseDraw(float alpha) const;
     void UpdateAction();
     void Interact();
     void Mount();
     void Dismount();
     void Whistle();
     void Say(std::string_view speaker, std::string_view text, float seconds);
+    /// Lines that follow each other by themselves, while the player keeps moving.
+    void Tell(std::span<const Line> lines);
     [[nodiscard]] MoveIntent Intent() const;
-    void DrawActors(float alpha, RenderScene& scene);
+    void DrawActors(float alpha);
     /// Draws everyone in people_, in the style the settings ask for.
     void DrawPeople(RenderScene& scene);
-    void DrawHorse(const HorseBody& body, const Pose& root, RenderScene& scene) const;
-    void DrawCast(const Cast& cast, RenderScene& scene) const;
+    /// Null until its file has been loaded and sent to the GPU.
+    [[nodiscard]] const HorseBody* RealisticHorse() const;
+    /// Works out the footing of a horse from the ground below it.
+    void Settle(HorseDraw& horse) const;
+    void DrawHorses(RenderScene& scene);
+    void DrawCast(const Cast& cast, RenderScene& scene);
     void DrawRain(const Vec3& eye);
     void DrawBirds();
     [[nodiscard]] Result<void> UseScans(Renderer& renderer);
@@ -140,12 +184,13 @@ private:
     Creatures creatures_;
     WeatherDirector weather_;
     Quest quest_;
-    std::vector<Loose> loose_;
+    Gunfight fight_;
+    Vitality vitality_;
     HumanLook look_;
     std::optional<Figure> figure_; ///< Only with the `figures` setting.
     std::optional<Cast> cast_;
     std::optional<HorseBody> horseBody_;
-    AnimalMotion gait_; ///< Of the horse, this frame.
+    std::vector<HorseDraw> horses_; ///< To draw this frame.
     std::vector<HumanDraw> people_;
 
     Camera camera_;
@@ -155,6 +200,25 @@ private:
     bool jumpQueued_{false};
     bool interactQueued_{false};
     bool whistleQueued_{false};
+    bool fireQueued_{false};
+    bool reloadQueued_{false};
+    bool throwQueued_{false};
+    bool otherQueued_{false}; ///< The second of two choices.
+
+    std::optional<Fall> fall_;
+    std::optional<HorseFall> horseFall_;
+    std::optional<HumanLimbs> riseFrom_;
+    std::optional<HorseLimbs> horseRiseFrom_;
+    float rise_{1.0F}; ///< 0 to 1 while getting up.
+    float horseRise_{1.0F};
+    std::optional<Checkpoint> checkpoint_;
+    bool prepared_{false}; ///< The gang is, or was, in the world.
+    float drawn_{0.0F};    ///< Seconds until the revolver goes back in its holster.
+    float aim_{0.0F};
+    float noise_{0.0F}; ///< Seconds that a shot keeps animals away.
+    float slow_{0.0F};  ///< Real seconds of slow motion left.
+    std::uint32_t hurts_{0};
+    std::deque<TimedLine> script_;
 
     bool mounted_{false};
     float horseCalled_{0.0F}; ///< Seconds the horse keeps coming.

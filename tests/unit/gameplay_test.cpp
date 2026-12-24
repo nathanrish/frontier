@@ -8,6 +8,8 @@
 #include <cmath>
 #include <functional>
 #include <memory>
+#include <numbers>
+#include <optional>
 #include <set>
 #include <string>
 #include <thread>
@@ -36,7 +38,7 @@ public:
         game.OnFrame(input, kStep);
         game.OnFixedUpdate(kStep, jobs);
         input.ClearDeltas();
-        RenderScene scene;
+        scene = {};
         game.OnExtract(1.0, scene);
     }
     void Run(double seconds) {
@@ -93,6 +95,7 @@ public:
     bool Flag(const std::string& key) const { return Raw(key) == "true"; }
 
     InputState input;
+    RenderScene scene;
     JobSystem jobs;
     Logger logger{LogLevel::Error};
     Game game;
@@ -373,6 +376,128 @@ TEST(Saving, CarriesOnWhereThePlayerLeftOff) {
     EXPECT_TRUE(session.Flag("grounded"));
 }
 
+/// Someone with a steady hand, riding home with the mail.
+class Gunslinger : public Session {
+public:
+    bool Begin() {
+        SaveData data{.hour = 10.0, .stage = 3, .mail = 15, .mounted = true};
+        data.player = data.horse = {field.Ground(345.0F, 30.0F) + Vec3{0.0F, 0.2F, 0.0F},
+                                    YawOf({-1.0F, 0.0F})};
+        return game.Restore(Encode(data)).has_value() && Settle();
+    }
+    /// Aims at the nearest outlaw who can still fight, and shoots when on target.
+    void Fight() {
+        std::vector<HumanDraw> people;
+        std::vector<HorseDraw> horses;
+        game.Fight().Outlaws().Draw(people, horses, 1.0F, 0.0F);
+        const Vec3 eye = scene.camera.position;
+        std::optional<Vec3> best;
+        for (const HumanDraw& person : people) {
+            if (person.limbs || !person.motion.armed || person.motion.crouch > 0.6F) {
+                continue;
+            }
+            const Vec3 chest = PoseHuman(person.root, person.look, person.motion)[2].position;
+            if (!best || glm::distance(chest, eye) < glm::distance(*best, eye)) {
+                best = chest;
+            }
+        }
+        input.secondaryDown = best.has_value();
+        if (best) {
+            const Vec3 to = glm::normalize(*best - eye);
+            const float turn = std::remainder(YawOf({to.x, to.z}) - scene.camera.yaw,
+                                              2.0F * std::numbers::pi_v<float>);
+            const float lift = std::asin(to.y) - scene.camera.pitch;
+            input.pointerDeltaX = -turn / kLookRadiansPerPixel;
+            input.pointerDeltaY = -lift / kLookRadiansPerPixel;
+            input.pointerDeltaX /= Flag("aiming") ? 0.6F : 1.0F;
+            input.pointerDeltaY /= Flag("aiming") ? 0.6F : 1.0F;
+            input.clicked = std::abs(turn) + std::abs(lift) < 0.012F;
+        }
+        Frame();
+    }
+    bool FightUntil(double stage, int seconds) {
+        for (int i = 0; i < seconds * 60 && Value("stage") != stage; ++i) {
+            // Only a chase needs riding.
+            input.Set(Key::W, Value("stage") == 6.0);
+            input.Set(Key::Shift, Value("stage") == 6.0);
+            Fight();
+        }
+        input.ReleaseAll();
+        return Value("stage") == stage;
+    }
+
+    TerrainField field;
+};
+
+TEST(Ambush, CanBeWonAndTheLeaderBroughtHome) {
+    Gunslinger rider;
+    ASSERT_TRUE(rider.Begin());
+    ASSERT_TRUE(rider.RunUntil(5.0, [&] { return rider.Value("outlaws") == 7.0; }))
+        << rider.game.StatusJson();
+    rider.input.Set(Key::W, true);
+    ASSERT_TRUE(rider.RunUntil(20.0, [&] { return rider.Value("stage") == 5.0; }));
+    rider.input.Set(Key::W, false);
+    // What is saved now is the moment before.
+    const auto saved = Decode(rider.game.Save());
+    ASSERT_TRUE(saved.has_value());
+    EXPECT_EQ(saved->stage, 3U);
+
+    ASSERT_TRUE(rider.FightUntil(6.0, 240)) << rider.game.StatusJson();
+    ASSERT_TRUE(rider.FightUntil(7.0, 240)) << rider.game.StatusJson();
+    EXPECT_GT(rider.Value("hits"), 5.0);
+
+    // Walk up to Cole, and choose.
+    const auto approach = [&] {
+        rider.Face(rider.game.Fight().Outlaws().LeaderPosition().x,
+                   rider.game.Fight().Outlaws().LeaderPosition().z);
+        rider.input.Set(Key::W, true);
+        rider.Frame();
+        // Around whatever is in the way.
+        for (int i = 0; rider.Value("speed") < 0.8 && i < 90; ++i) {
+            rider.input.Set(Key::W, i > 60);
+            rider.input.Set(Key::D, true);
+            rider.Frame();
+        }
+        rider.input.Set(Key::D, false);
+        return rider.Raw("choice") == "\"Let him go";
+    };
+    ASSERT_TRUE(rider.RunUntil(60.0, approach)) << rider.game.StatusJson();
+    rider.input.ReleaseAll();
+    rider.Tap(Key::E);
+    EXPECT_EQ(rider.Value("fate"), 1.0);
+    EXPECT_EQ(rider.Value("stage"), 3.0);
+
+    // He follows to town, and the marshal has something to say about it.
+    const Settlement town = BuildSettlement(rider.field);
+    rider.game.PlacePlayer(town.marshal.x, -5.0F);
+    ASSERT_TRUE(rider.Settle());
+    rider.Run(6.0);
+    const Vec3 cole = rider.game.Fight().Outlaws().LeaderPosition();
+    EXPECT_LT(rider.DistanceTo(cole.x, cole.z), 50.0);
+    // Still a prisoner after a break.
+    const auto kept = Decode(rider.game.Save());
+    ASSERT_TRUE(kept.has_value());
+    EXPECT_EQ(kept->fate, 1U);
+}
+
+TEST(Ambush, StartsOverWhenThePlayerFalls) {
+    Gunslinger rider;
+    ASSERT_TRUE(rider.Begin());
+    rider.input.Set(Key::W, true);
+    ASSERT_TRUE(rider.RunUntil(20.0, [&] { return rider.Value("stage") == 5.0; }));
+    rider.input.Set(Key::W, false);
+    const double x = rider.Value("x");
+    // Standing in the open without shooting is not a plan.
+    ASSERT_TRUE(rider.RunUntil(180.0, [&] { return rider.Value("health") <= 0.0; }))
+        << rider.game.StatusJson();
+    EXPECT_TRUE(rider.Flag("down"));
+    ASSERT_TRUE(rider.RunUntil(15.0, [&] { return !rider.Flag("down"); }));
+    EXPECT_EQ(rider.Value("health"), 100.0);
+    EXPECT_EQ(rider.Value("outlaws"), 7.0);
+    EXPECT_TRUE(rider.Flag("mounted"));
+    EXPECT_NEAR(rider.Value("x"), x, 3.0);
+}
+
 TEST(Saving, RejectsDamagedText) {
     const SaveData data{.hour = 13.25,
                         .weather = 2,
@@ -396,6 +521,12 @@ TEST(Saving, RejectsDamagedText) {
     };
     EXPECT_FALSE(Decode("").has_value());
     EXPECT_FALSE(Decode("frontier-save 2").has_value());
+    // Saves from before the ambush still work.
+    std::string old = damaged("frontier-save 2", "frontier-save 1");
+    old.erase(old.find("fate="));
+    EXPECT_TRUE(Decode(old).has_value());
+    EXPECT_FALSE(Decode(damaged("frontier-save 2", "frontier-save 1")).has_value());
+    EXPECT_FALSE(Decode(damaged("fate=0", "fate=4")).has_value());
     EXPECT_FALSE(Decode(good.substr(0, good.size() / 2)).has_value());
     EXPECT_FALSE(Decode(good + "\nextra=1").has_value());
     EXPECT_FALSE(Decode(damaged("mail=5", "mail=55")).has_value());
@@ -406,9 +537,9 @@ TEST(Saving, RejectsDamagedText) {
 
     const Settlement town = BuildSettlement(TerrainField{});
     Quest quest(town);
-    EXPECT_FALSE(quest.Restore(0, 3)); // Mail before hearing about it.
-    EXPECT_FALSE(quest.Restore(4, 1));
-    EXPECT_TRUE(quest.Restore(2, 3));
+    EXPECT_FALSE(quest.Restore(0, 3, 0)); // Mail before hearing about it.
+    EXPECT_FALSE(quest.Restore(4, 1, 0));
+    EXPECT_TRUE(quest.Restore(2, 3, 0));
     EXPECT_TRUE(quest.Collected(1));
 }
 

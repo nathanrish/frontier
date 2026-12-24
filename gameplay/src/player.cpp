@@ -122,7 +122,9 @@ void Walker::Step(PhysicsWorld& physics, const MoveIntent& intent,
     const float changeLength = glm::length(change);
     velocity_ += changeLength > maxChange ? change * (maxChange / changeLength) : change;
 
-    if (amount > 0.01F) {
+    if (intent.facing) {
+        current_.yaw = TurnTowards(current_.yaw, *intent.facing, tuning_.turnRate * stepSeconds);
+    } else if (amount > 0.01F) {
         current_.yaw =
             TurnTowards(current_.yaw, YawOf(intent.direction), tuning_.turnRate * stepSeconds);
     }
@@ -178,7 +180,7 @@ void FollowCamera::Zoom(float notches) {
     zoom_ = std::clamp(zoom_ * std::exp(notches * 0.12F), 0.55F, 2.2F);
 }
 
-void FollowCamera::Update(Camera& camera, const Vec3& target, bool mounted,
+void FollowCamera::Update(Camera& camera, const Vec3& target, bool mounted, bool aiming,
                           const PhysicsWorld& physics, const TerrainField& field,
                           float deltaSeconds) {
     camera.yaw = yaw_;
@@ -186,14 +188,19 @@ void FollowCamera::Update(Camera& camera, const Vec3& target, bool mounted,
     height_ = Approach(height_, mounted ? 2.35F : 1.55F, 3.0F * deltaSeconds);
     const Vec3 head = target + Vec3{0.0F, height_, 0.0F};
     // A little over the right shoulder, unless something is in the way.
-    const float shoulder = mounted ? 0.0F : 0.45F;
-    const float reach = (mounted ? 6.2F : 4.2F) * zoom_;
+    aim_ = Approach(aim_, aiming ? 1.0F : 0.0F, 5.0F * deltaSeconds);
+    const float ease = Smoothstep(0.0F, 1.0F, aim_);
+    camera.verticalFov = glm::radians(std::lerp(60.0F, 44.0F, ease));
+    const float shoulder = std::lerp(mounted ? 0.0F : 0.45F, mounted ? 0.9F : 0.62F, ease);
+    const float reach = std::lerp((mounted ? 6.2F : 4.2F) * zoom_, mounted ? 4.4F : 2.5F, ease);
     const Vec3 offset = (camera.Right() * shoulder) - (camera.Forward() * reach);
     const float length = glm::length(offset);
     const Vec3 direction = offset / length;
     constexpr float kMargin = 0.30F;
     float allowed = length;
-    if (const auto hit = physics.CastRay(head, direction, length + kMargin)) {
+    // Only scenery counts: a thrown body or a loose barrel must not pull the camera in.
+    if (const auto hit =
+            physics.CastRay(head, direction, length + kMargin, PhysicsWorld::RayTargets::Fixed)) {
         allowed = std::max(hit->distance - kMargin, 0.4F);
     }
     // Move in at once, and back out gently.

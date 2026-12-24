@@ -315,4 +315,31 @@ void HorseBody::Animate(const AnimalMotion& motion, std::vector<JointMatrix>& ma
     skeleton_.Pose(pose, matrices);
 }
 
+void HorseBody::Animate(const HorseLimbs& limbs, std::vector<JointMatrix>& matrices) const {
+    const auto limb = [&](HorseLimb name) { return limbs[static_cast<std::size_t>(name)]; };
+    const Pose body = limb(HorseLimb::Body);
+    const Quat still{1.0F, 0.0F, 0.0F, 0.0F};
+    std::vector<JointPose> pose(skeleton_.Rest().begin(), skeleton_.Rest().end());
+    const Vec3 barrel = pose[Barrel].position;
+    // The limbs belong to a slightly smaller horse, whose body has its middle at this height.
+    constexpr float kMiddle = 1.22F;
+    pose[Barrel] = {body.position + (body.rotation * Vec3{0.0F, barrel.y - kMiddle, barrel.z}),
+                    body.rotation};
+    const Quat neck = glm::conjugate(body.rotation) * limb(HorseLimb::Neck).rotation;
+    pose[Neck].rotation = glm::slerp(still, neck, 0.7F);
+    pose[UpperNeck].rotation = glm::slerp(still, neck, 0.3F);
+    for (std::size_t leg = 0; leg < kLegs; ++leg) {
+        const std::size_t first = FirstLeg + (leg * kLegJoints);
+        const Quat upper = limbs[2 + (leg * 2)].rotation;
+        const Quat lower = limbs[3 + (leg * 2)].rotation;
+        // The shoulder blade goes half of the way with the foreleg. The hip goes all of it.
+        const Quat turn = glm::conjugate(body.rotation) * upper;
+        const Quat top = leg < 2 ? glm::slerp(still, turn, 0.4F) : turn;
+        pose[first + Top].rotation = top;
+        pose[first + Middle].rotation = glm::conjugate(top) * turn;
+        pose[first + Low].rotation = glm::conjugate(upper) * lower;
+    }
+    skeleton_.Pose(pose, matrices);
+}
+
 } // namespace frontier

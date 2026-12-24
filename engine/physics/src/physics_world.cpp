@@ -8,6 +8,7 @@
 #include <Jolt/Physics/Body/BodyCreationSettings.h>
 #include <Jolt/Physics/Character/CharacterVirtual.h>
 #include <Jolt/Physics/Collision/CastResult.h>
+#include <Jolt/Physics/Collision/GroupFilterTable.h>
 #include <Jolt/Physics/Collision/RayCast.h>
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
 #include <Jolt/Physics/Collision/Shape/CapsuleShape.h>
@@ -16,6 +17,7 @@
 #include <Jolt/Physics/Collision/Shape/RotatedTranslatedShape.h>
 #include <Jolt/Physics/Collision/Shape/SphereShape.h>
 #include <Jolt/Physics/Collision/Shape/StaticCompoundShape.h>
+#include <Jolt/Physics/Constraints/SwingTwistConstraint.h>
 #include <Jolt/Physics/PhysicsSystem.h>
 #include <Jolt/RegisterTypes.h>
 
@@ -38,6 +40,7 @@ constexpr JPH::uint kMaxBodies = 4096;
 constexpr JPH::uint kMaxPairs = 8192;
 constexpr JPH::uint kMaxContacts = 4096;
 constexpr JPH::uint kTempBytes = 8U * 1024U * 1024U;
+constexpr float kThin = 0.15F;     // Thinner things could pass through the ground within one step.
 constexpr float kGravity = -18.0F; // Heavier than real, so jumps feel right.
 
 JPH::Vec3 ToJolt(const Vec3& v) {
@@ -127,6 +130,9 @@ JPH::Ref<JPH::ShapeSettings> MakeSettings(const ShapeDesc& desc) {
         return new JPH::CylinderShapeSettings(cylinder->halfHeight, cylinder->radius,
                                               std::min(0.05F, smallest * 0.5F));
     }
+    if (const auto* capsule = std::get_if<CapsuleShape>(&desc)) {
+        return new JPH::CapsuleShapeSettings(capsule->halfHeight, capsule->radius);
+    }
     return new JPH::SphereShapeSettings(std::get<SphereShape>(desc).radius);
 }
 
@@ -145,6 +151,11 @@ struct PhysicsWorld::Impl {
     struct Character {
         JPH::Ref<JPH::CharacterVirtual> body;
         float stepHeight{0.4F};
+    };
+    struct Ragdoll {
+        std::vector<BodyHandle> bodies;
+        std::vector<Vec3> centers;
+        std::vector<JPH::Ref<JPH::Constraint>> joints;
     };
 
     Impl() : temp(kTempBytes), jobs(JPH::cMaxPhysicsJobs) {
@@ -174,6 +185,8 @@ struct PhysicsWorld::Impl {
     JPH::PhysicsSystem system;
     HandlePool<JPH::BodyID, BodyTag> bodies;
     HandlePool<Character, CharacterTag> characters;
+    HandlePool<Ragdoll, RagdollTag> ragdolls;
+    JPH::CollisionGroup::GroupID nextGroup{0};
 };
 
 PhysicsWorld::PhysicsWorld(std::unique_ptr<Impl> impl) : impl_(std::move(impl)) {}
@@ -233,8 +246,18 @@ Result<BodyHandle> PhysicsWorld::AddDynamic(const DynamicBodyDesc& desc) {
         return std::unexpected(shape.error());
     }
     JPH::BodyCreationSettings settings(*shape, ToJolt(desc.position), ToJolt(desc.rotation),
-                                       JPH::EMotionType::Dynamic, kMovingLayer);
+                                       desc.fixed ? JPH::EMotionType::Static
+                                                  : JPH::EMotionType::Dynamic,
+                                       desc.fixed ? kStaticLayer : kMovingLayer);
     settings.mFriction = desc.friction;
+    if (desc.fixed) {
+        return impl_->Add(settings, JPH::EActivation::DontActivate);
+    }
+    settings.mLinearVelocity = ToJolt(desc.velocity);
+    settings.mAngularVelocity = ToJolt(desc.spin);
+    if ((*shape)->GetInnerRadius() < kThin) {
+        settings.mMotionQuality = JPH::EMotionQuality::LinearCast;
+    }
     settings.mAngularDamping = 0.3F;
     settings.mOverrideMassProperties = JPH::EOverrideMassProperties::CalculateInertia;
     settings.mMassPropertiesOverride.mMass = desc.mass;
@@ -273,6 +296,167 @@ void PhysicsWorld::AddImpulse(BodyHandle handle, const Vec3& impulse) {
     if (const JPH::BodyID* id = impl_->bodies.Get(handle)) {
         impl_->system.GetBodyInterface().AddImpulse(*id, ToJolt(impulse));
     }
+}
+
+void PhysicsWorld::AddImpulse(BodyHandle handle, const Vec3& impulse, const Vec3& at) {
+    if (const JPH::BodyID* id = impl_->bodies.Get(handle)) {
+        impl_->system.GetBodyInterface().AddImpulse(*id, ToJolt(impulse), ToJolt(at));
+    }
+}
+
+Vec3 PhysicsWorld::Velocity(BodyHandle handle) const {
+    const JPH::BodyID* id = impl_->bodies.Get(handle);
+    return id == nullptr ? Vec3{0.0F}
+                         : FromJolt(impl_->system.GetBodyInterface().GetLinearVelocity(*id));
+}
+
+void PhysicsWorld::Blast(const Vec3& center, float reach, float speed) {
+    JPH::BodyIDVector ids;
+    impl_->system.GetBodies(ids);
+    JPH::BodyInterface& bodies = impl_->system.GetBodyInterface();
+    for (const JPH::BodyID& id : ids) {
+        if (bodies.GetMotionType(id) != JPH::EMotionType::Dynamic) {
+            continue;
+        }
+        const Vec3 middle = FromJolt(bodies.GetCenterOfMassPosition(id));
+        const Vec3 offset = middle - center;
+        const float distance = glm::length(offset);
+        if (distance >= reach) {
+            continue;
+        }
+        const float inverseMass = [&] {
+            const JPH::BodyLockRead lock(impl_->system.GetBodyLockInterface(), id);
+            return lock.Succeeded() ? lock.GetBody().GetMotionProperties()->GetInverseMass() : 0.0F;
+        }();
+        const float share = std::clamp(kBlastMass * inverseMass, 0.35F, 1.0F);
+        const float strength = speed * share * (1.0F - (distance / reach));
+        const Vec3 away = distance > 0.05F ? offset / distance : Vec3{0.0F, 1.0F, 0.0F};
+        // Pushing at a point below the middle makes things tumble as they rise.
+        const Vec3 push = glm::normalize(away + Vec3{0.0F, 0.7F, 0.0F}) * strength;
+        // The limbs of a ragdoll turn by pulling on each other.
+        const bool jointed = bodies.GetCollisionGroup(id).GetGroupFilter() != nullptr;
+        const Vec3 lever =
+            glm::cross(Vec3{0.0F, 1.0F, 0.0F}, away) * (jointed ? 0.0F : strength * 0.6F);
+        bodies.AddLinearAndAngularVelocity(id, ToJolt(push), ToJolt(lever));
+        bodies.ActivateBody(id);
+    }
+}
+
+Result<RagdollHandle> PhysicsWorld::AddRagdoll(std::span<const RagdollPart> parts) {
+    for (std::size_t i = 0; i < parts.size(); ++i) {
+        const int parent = parts[i].parent;
+        if (i == 0 ? parent != -1 : parent < 0 || std::cmp_greater_equal(parent, i)) {
+            return std::unexpected(
+                MakeError(ErrorCode::InvalidArgument, "ragdoll parents must come first"));
+        }
+    }
+    if (parts.empty()) {
+        return std::unexpected(MakeError(ErrorCode::InvalidArgument, "ragdoll is empty"));
+    }
+    const JPH::Ref<JPH::GroupFilterTable> filter =
+        new JPH::GroupFilterTable(static_cast<JPH::uint>(parts.size()));
+    for (std::size_t i = 1; i < parts.size(); ++i) {
+        const auto parent = static_cast<std::size_t>(parts[i].parent);
+        filter->DisableCollision(static_cast<JPH::uint>(i), static_cast<JPH::uint>(parent));
+        // Limbs that share a parent start out touching each other.
+        for (std::size_t other = 1; other < i; ++other) {
+            if (parts[other].parent == parts[i].parent) {
+                filter->DisableCollision(static_cast<JPH::uint>(i), static_cast<JPH::uint>(other));
+            }
+        }
+    }
+    const JPH::CollisionGroup::GroupID group = impl_->nextGroup++;
+    Impl::Ragdoll ragdoll;
+    const auto undo = [&] {
+        for (const BodyHandle body : ragdoll.bodies) {
+            Remove(body);
+        }
+    };
+    for (std::size_t i = 0; i < parts.size(); ++i) {
+        const RagdollPart& part = parts[i];
+        const auto shape = Finish(*MakeSettings(part.shape));
+        if (!shape) {
+            undo();
+            return std::unexpected(shape.error());
+        }
+        const Vec3 middle = part.joint + (part.rotation * part.center);
+        JPH::BodyCreationSettings settings(*shape, ToJolt(middle),
+                                           ToJolt(glm::normalize(part.rotation)),
+                                           JPH::EMotionType::Dynamic, kMovingLayer);
+        settings.mFriction = 0.8F;
+        settings.mLinearDamping = 0.08F;
+        settings.mAngularDamping = 0.6F;
+        settings.mMaxAngularVelocity = 18.0F;
+        settings.mMotionQuality = JPH::EMotionQuality::LinearCast;
+        settings.mLinearVelocity = ToJolt(part.velocity);
+        settings.mCollisionGroup =
+            JPH::CollisionGroup(filter, group, static_cast<JPH::CollisionGroup::SubGroupID>(i));
+        settings.mOverrideMassProperties = JPH::EOverrideMassProperties::CalculateInertia;
+        settings.mMassPropertiesOverride.mMass = part.mass;
+        const auto body = impl_->Add(settings, JPH::EActivation::Activate);
+        if (!body) {
+            undo();
+            return std::unexpected(body.error());
+        }
+        ragdoll.bodies.push_back(*body);
+        ragdoll.centers.push_back(part.center);
+        if (part.parent < 0) {
+            continue;
+        }
+        JPH::SwingTwistConstraintSettings joint;
+        joint.mPosition1 = joint.mPosition2 = ToJolt(part.joint);
+        const float reach = glm::length(part.center);
+        const Vec3 along =
+            part.rotation * (reach > 0.001F ? part.center / reach : Vec3{0.0F, -1.0F, 0.0F});
+        const Vec3 aside = part.rotation * Vec3{1.0F, 0.0F, 0.0F};
+        joint.mTwistAxis1 = joint.mTwistAxis2 = ToJolt(along);
+        joint.mPlaneAxis1 = joint.mPlaneAxis2 =
+            ToJolt(glm::normalize(aside - (along * glm::dot(aside, along))));
+        joint.mNormalHalfConeAngle = joint.mPlaneHalfConeAngle = part.swing;
+        joint.mTwistMinAngle = -part.twist;
+        joint.mTwistMaxAngle = part.twist;
+        joint.mNumVelocityStepsOverride = 16;
+        joint.mNumPositionStepsOverride = 6;
+        joint.mMaxFrictionTorque = part.mass * 0.5F;
+        const JPH::BodyID parentId =
+            *impl_->bodies.Get(ragdoll.bodies[static_cast<std::size_t>(part.parent)]);
+        const JPH::BodyID ownId = *impl_->bodies.Get(*body);
+        JPH::Ref<JPH::Constraint> made =
+            impl_->system.GetBodyInterface().CreateConstraint(&joint, parentId, ownId);
+        impl_->system.AddConstraint(made);
+        ragdoll.joints.push_back(std::move(made));
+    }
+    return impl_->ragdolls.Insert(std::move(ragdoll));
+}
+
+void PhysicsWorld::Remove(RagdollHandle handle) {
+    if (const Impl::Ragdoll* ragdoll = impl_->ragdolls.Get(handle)) {
+        for (const JPH::Ref<JPH::Constraint>& joint : ragdoll->joints) {
+            impl_->system.RemoveConstraint(joint);
+        }
+        for (const BodyHandle body : ragdoll->bodies) {
+            Remove(body);
+        }
+        impl_->ragdolls.Remove(handle);
+    }
+}
+
+BodyHandle PhysicsWorld::PartOf(RagdollHandle handle, std::size_t part) const {
+    const Impl::Ragdoll* ragdoll = impl_->ragdolls.Get(handle);
+    return ragdoll != nullptr && part < ragdoll->bodies.size() ? ragdoll->bodies[part]
+                                                               : BodyHandle{};
+}
+
+std::vector<BodyTransform> PhysicsWorld::Limbs(RagdollHandle handle) const {
+    std::vector<BodyTransform> limbs;
+    if (const Impl::Ragdoll* ragdoll = impl_->ragdolls.Get(handle)) {
+        for (std::size_t i = 0; i < ragdoll->bodies.size(); ++i) {
+            BodyTransform limb = Transform(ragdoll->bodies[i]).value_or(BodyTransform{});
+            limb.position -= limb.rotation * ragdoll->centers[i];
+            limbs.push_back(limb);
+        }
+    }
+    return limbs;
 }
 
 Result<CharacterHandle> PhysicsWorld::AddCharacter(const CharacterDesc& desc,
@@ -353,10 +537,14 @@ CharacterState PhysicsWorld::Move(CharacterHandle handle, const CharacterMove& m
 }
 
 std::optional<RayHit> PhysicsWorld::CastRay(const Vec3& origin, const Vec3& direction,
-                                            float maxDistance) const {
+                                            float maxDistance, RayTargets targets) const {
     const JPH::RRayCast ray(ToJolt(origin), ToJolt(direction * maxDistance));
     JPH::RayCastResult result;
-    if (!impl_->system.GetNarrowPhaseQuery().CastRay(ray, result)) {
+    const JPH::SpecifiedBroadPhaseLayerFilter fixed{JPH::BroadPhaseLayer(0)};
+    const JPH::BroadPhaseLayerFilter all;
+    const JPH::BroadPhaseLayerFilter& layers =
+        targets == RayTargets::Fixed ? static_cast<const JPH::BroadPhaseLayerFilter&>(fixed) : all;
+    if (!impl_->system.GetNarrowPhaseQuery().CastRay(ray, result, layers)) {
         return std::nullopt;
     }
     RayHit hit;

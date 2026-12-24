@@ -15,6 +15,7 @@ struct SaveData {
     std::uint32_t weather{0};
     std::uint32_t stage{0};
     std::uint32_t mail{0};
+    std::uint32_t fate{0};
     bool mounted{false};
     Motion player;
     Motion horse;

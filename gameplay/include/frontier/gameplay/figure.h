@@ -4,6 +4,7 @@
 #include "frontier/graphics/mesh.h"
 #include "frontier/graphics/skeleton.h"
 
+#include <optional>
 #include <vector>
 
 namespace frontier {
@@ -13,6 +14,15 @@ struct HumanDraw {
     Pose root;
     HumanLook look;
     HumanMotion motion;
+    std::optional<HumanLimbs> limbs{}; ///< In the world. When set, it replaces root and motion.
+};
+
+/// A horse to draw this frame.
+struct HorseDraw {
+    Pose root;
+    Vec3 coat{0.215F, 0.105F, 0.055F};
+    AnimalMotion motion;
+    std::optional<HorseLimbs> limbs{}; ///< In the world. When set, it replaces root and motion.
 };
 
 /// A plain jointed figure made in code. It exercises skeletons, skinning and blending of movements
@@ -49,5 +59,8 @@ private:
     MeshData mesh_;
     std::vector<SkinVertex> skin_;
 };
+
+/// The end of the barrel for a person drawn as a jointed figure.
+[[nodiscard]] Vec3 MuzzleOf(const HumanDraw& person);
 
 } // namespace frontier

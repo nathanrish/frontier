@@ -2,6 +2,7 @@ find_package(GTest CONFIG REQUIRED)
 include(GoogleTest)
 
 add_executable(frontier_tests
+    action_test.cpp
     core_test.cpp
     engine_test.cpp
     gameplay_test.cpp

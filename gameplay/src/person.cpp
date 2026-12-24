@@ -1,6 +1,7 @@
 #include "frontier/gameplay/person.h"
 
 #include "model_file.h"
+#include "posture.h"
 
 #include <algorithm>
 #include <cmath>
@@ -51,7 +52,7 @@ Result<Cast> Cast::Parse(std::span<const std::byte> file) {
     };
     Reader reader(file);
     std::vector<int> parents;
-    if (!ReadBones(reader, kBodies, parents)) {
+    if (!ReadBones(reader, kBodies, parents) || parents.size() != Posture::kJoints) {
         return bad();
     }
     const std::size_t joints = parents.size();
@@ -79,7 +80,7 @@ Result<Cast> Cast::Parse(std::span<const std::byte> file) {
     return cast;
 }
 
-void Cast::Animate(Body body, const HumanMotion& motion, std::vector<JointMatrix>& matrices) const {
+Pose Cast::Animate(Body body, const HumanMotion& motion, std::vector<JointMatrix>& matrices) const {
     constexpr float kTau = 2.0F * std::numbers::pi_v<float>;
     const Skeleton& skeleton = Bones(body);
     const float air = std::clamp(motion.airborne, 0.0F, 1.0F);
@@ -109,7 +110,19 @@ void Cast::Animate(Body body, const HumanMotion& motion, std::vector<JointMatrix
     for (std::size_t i = 1; i < pose.size(); ++i) {
         pose[i].position = skeleton.Rest()[i].position;
     }
+    Posture posture(skeleton, pose);
+    posture.Act(motion);
     skeleton.Pose(pose, matrices);
+    return posture.Grip();
+}
+
+Pose Cast::Animate(Body body, const HumanLimbs& limbs, std::vector<JointMatrix>& matrices) const {
+    const Skeleton& skeleton = Bones(body);
+    std::vector<JointPose> pose(skeleton.Rest().begin(), skeleton.Rest().end());
+    Posture posture(skeleton, pose);
+    posture.Follow(limbs);
+    skeleton.Pose(pose, matrices);
+    return posture.Grip();
 }
 
 } // namespace frontier

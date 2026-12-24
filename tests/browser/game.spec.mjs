@@ -20,6 +20,25 @@ async function pressUntil(page, key, done) {
   }).toBe(true);
 }
 
+/** Replaces the stored game. Leaves the page elsewhere on the same site. */
+async function plantSave(page, text) {
+  await page.evaluate(() => globalThis.frontier.saveNow()); // Creates the database.
+  // No running game here to save over it. The icon stops the browser asking for a missing one.
+  await page.route('**/plant', (route) => route.fulfill({
+    contentType: 'text/html', body: '<!doctype html><link rel="icon" href="data:,">' }));
+  await page.goto('/plant');
+  await page.evaluate((save) => new Promise((resolve, reject) => {
+    const opening = indexedDB.open('frontier', 1);
+    opening.onsuccess = () => {
+      const writing = opening.result.transaction('saves', 'readwrite');
+      writing.objectStore('saves').put(save, 'current');
+      writing.oncomplete = () => { opening.result.close(); resolve(); };
+      writing.onerror = reject;
+    };
+    opening.onerror = reject;
+  }), text);
+}
+
 test('starts from the title card and walks', async ({ page }) => {
   const { problems } = await open(page, PLAY);
   await expect(page.locator('#title')).toBeVisible();
@@ -118,6 +137,54 @@ test('finds the wagon and brings the mail home', async ({ page }) => {
   expect(problems).toEqual([]);
 });
 
+/** Continues from a save on the road home, just before the ford. */
+async function openAtFord(page) {
+  const { problems } = await open(page, PLAY);
+  const fresh = await page.evaluate(() => globalThis.frontier.save());
+  const wanted = { stage: 3, mail: 15, mounted: 1, 'player.x': 345, 'player.z': 30, 'player.yaw': 1.57, 'horse.x': 345, 'horse.z': 30, 'horse.yaw': 1.57 };
+  const text = fresh.split('\n').map((line) => {
+    const [key] = line.split('=');
+    return key in wanted ? `${key}=${wanted[key]}` : line;
+  }).join('\n');
+  await plantSave(page, text);
+  await page.goto(`/index.html?${PLAY}`);
+  await expect(page.locator('#start')).toHaveText('Continue');
+  await expect.poll(async () => (await status(page)).placed).toBe(true);
+  return problems;
+}
+
+test('is ambushed at the ford, shoots back, and starts over after falling', async ({ page }) => {
+  test.setTimeout(software ? 900_000 : 240_000);
+  const problems = await openAtFord(page);
+  await page.locator('#start').click();
+  await expect.poll(async () => (await status(page)).outlaws).toBe(7);
+  await page.keyboard.down('KeyW');
+  await expect.poll(async () => (await status(page)).stage).toBe(5);
+  await page.keyboard.up('KeyW');
+  await expect(page.locator('#speaker')).toHaveText('Silas Cole');
+  await expect(page.locator('#fight')).toBeVisible();
+
+  await page.keyboard.down('KeyQ');
+  await expect.poll(async () => (await status(page)).aiming).toBe(true);
+  await expect(page.locator('#crosshair')).toBeVisible();
+  await tap(page, 'KeyF');
+  await expect.poll(async () => (await status(page)).loaded).toBe(5);
+  await page.keyboard.up('KeyQ');
+  await tap(page, 'KeyR');
+  await expect.poll(async () => (await status(page)).loaded).toBe(6);
+  await tap(page, 'KeyG');
+  await expect.poll(async () => (await status(page)).sticks).toBe(2);
+  await expect.poll(() => page.evaluate(() => globalThis.frontier.sound()[14])).toBeGreaterThan(0); // The blast.
+
+  // Waiting in the open ends badly.
+  const patient = { timeout: software ? 600_000 : 120_000 };
+  await expect.poll(async () => (await status(page)).health, patient).toBe(0);
+  await expect.poll(async () => (await status(page)).health, patient).toBe(100);
+  expect((await status(page)).outlaws).toBe(7);
+  expect((await telemetry(page)).gpuErrors).toBe(0);
+  expect(problems).toEqual([]);
+});
+
 test('keeps the game going through GPU device loss', async ({ page }) => {
   await open(page, `${PLAY}&fresh=1`);
   await canvasClick(page);
@@ -133,18 +200,7 @@ test('keeps the game going through GPU device loss', async ({ page }) => {
 
 test('ignores a damaged save', async ({ page }) => {
   await open(page, PLAY);
-  await page.evaluate(() => globalThis.frontier.saveNow()); // Creates the database.
-  await page.goto('/style.css'); // Same site, but no running game to save over the damage.
-  await page.evaluate(() => new Promise((resolve, reject) => {
-    const opening = indexedDB.open('frontier', 1);
-    opening.onsuccess = () => {
-      const writing = opening.result.transaction('saves', 'readwrite');
-      writing.objectStore('saves').put('frontier-save 1\nhour=nonsense', 'current');
-      writing.oncomplete = () => { opening.result.close(); resolve(); };
-      writing.onerror = reject;
-    };
-    opening.onerror = reject;
-  }));
+  await plantSave(page, 'frontier-save 1\nhour=nonsense');
   await page.goto(`/index.html?${PLAY}`);
   await expect(page.locator('#start')).toHaveText('Start');
   await expect.poll(async () => (await status(page)).placed).toBe(true);

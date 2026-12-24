@@ -30,8 +30,11 @@ public:
     [[nodiscard]] const Skeleton& Bones(Body body) const {
         return members_[static_cast<std::size_t>(body)].skeleton;
     }
-    /// Appends the joint matrices for a motion, blended from the recorded movements.
-    void Animate(Body body, const HumanMotion& motion, std::vector<JointMatrix>& matrices) const;
+    /// Appends the joint matrices for a motion, blended from the recorded movements. Returns where
+    /// a revolver in the right hand sits, relative to the person.
+    Pose Animate(Body body, const HumanMotion& motion, std::vector<JointMatrix>& matrices) const;
+    /// The same for a body whose limbs are moved by something else.
+    Pose Animate(Body body, const HumanLimbs& limbs, std::vector<JointMatrix>& matrices) const;
 
 private:
     /// In the order of the file.

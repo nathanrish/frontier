@@ -285,6 +285,35 @@ MeshData Simple(ModelPart part) {
         builder.SetColor({0.46F, 0.50F, 0.55F});
         builder.Box({0.0F, 0.0F, 0.0F}, {0.006F, 0.55F, 0.006F});
         break;
+    case ModelPart::Revolver:
+        builder.SetColor({0.090F, 0.088F, 0.092F});
+        builder.Limb({0.0F, 0.055F, -0.05F}, {0.0F, 0.055F, -0.27F}, 0.013F, 0.011F, 8);
+        builder.Limb({0.0F, 0.048F, 0.02F}, {0.0F, 0.048F, -0.055F}, 0.025F, 0.025F, 8);
+        builder.Box({0.0F, 0.030F, -0.015F}, {0.022F, 0.050F, 0.100F});
+        builder.Box({0.0F, 0.074F, -0.262F}, {0.005F, 0.014F, 0.010F});
+        builder.Box({0.0F, 0.085F, 0.040F}, {0.010F, 0.030F, 0.014F});
+        builder.SetColor({0.230F, 0.120F, 0.060F});
+        builder.Limb({0.0F, 0.030F, 0.035F}, {0.0F, -0.065F, 0.065F}, 0.016F, 0.021F, 6);
+        break;
+    case ModelPart::Beam:
+        builder.SetColor(kNeutral);
+        builder.Box({0.0F, 0.0F, 0.0F}, Vec3{1.0F});
+        break;
+    case ModelPart::Dynamite:
+        builder.SetColor({0.420F, 0.055F, 0.035F});
+        for (const float x : {-0.022F, 0.022F}) {
+            for (const float z : {-0.022F, 0.022F}) {
+                builder.Cylinder({x, -0.11F, z}, 0.22F, 0.020F, 0.020F, 7);
+            }
+        }
+        builder.SetColor({0.300F, 0.250F, 0.170F});
+        builder.Cylinder({0.0F, -0.015F, 0.0F}, 0.03F, 0.052F, 0.052F, 9);
+        builder.Limb({0.0F, 0.11F, 0.0F}, {0.03F, 0.19F, 0.0F}, 0.005F, 0.004F, 4);
+        break;
+    case ModelPart::Spark:
+        builder.SetColor(kNeutral);
+        builder.Box({0.0F, 0.0F, 0.0F}, {0.018F, 0.018F, 0.50F});
+        break;
     default: break;
     }
     return builder.Take();
@@ -315,7 +344,8 @@ SurfaceKind SurfaceOf(ModelPart part) {
     case ModelPart::DeerNeck:
     case ModelPart::Rabbit: return SurfaceKind::Hide;
     case ModelPart::Barrel:
-    case ModelPart::Crate: return SurfaceKind::Wood;
+    case ModelPart::Crate:
+    case ModelPart::Beam: return SurfaceKind::Wood;
     default: return SurfaceKind::Plain;
     }
 }

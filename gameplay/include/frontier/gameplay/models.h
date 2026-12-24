@@ -46,6 +46,10 @@ enum class ModelPart : std::uint8_t {
     Satchel,
     Letter,
     RainDrop,
+    Revolver, ///< Grip at the origin, barrel along -Z.
+    Beam,     ///< Tinted. A wooden block 1 m each way, for scaling.
+    Dynamite, ///< One bundle of sticks, along Y.
+    Spark,    ///< Tinted. A short streak along Z.
     Count
 };
 inline constexpr std::size_t kModelParts = static_cast<std::size_t>(ModelPart::Count);

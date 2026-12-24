@@ -16,6 +16,7 @@ namespace frontier {
 
 using BodyHandle = Handle<struct BodyTag>;
 using CharacterHandle = Handle<struct CharacterTag>;
+using RagdollHandle = Handle<struct RagdollTag>;
 
 struct BoxShape {
     Vec3 halfSize{0.5F};
@@ -28,7 +29,12 @@ struct CylinderShape {
 struct SphereShape {
     float radius{0.5F};
 };
-using ShapeDesc = std::variant<BoxShape, CylinderShape, SphereShape>;
+/// Upright, centred on the body position. The half height leaves out the round ends.
+struct CapsuleShape {
+    float radius{0.1F};
+    float halfHeight{0.2F};
+};
+using ShapeDesc = std::variant<BoxShape, CylinderShape, SphereShape, CapsuleShape>;
 
 struct PlacedShape {
     ShapeDesc shape;
@@ -64,6 +70,22 @@ struct DynamicBodyDesc {
     Quat rotation{1.0F, 0.0F, 0.0F, 0.0F};
     float mass{10.0F};
     float friction{0.6F};
+    Vec3 velocity{0.0F};
+    Vec3 spin{0.0F};   ///< Radians a second.
+    bool fixed{false}; ///< Stays where it is until it is removed.
+};
+
+/// One limb of a ragdoll. Its shape hangs from the joint it shares with its parent.
+struct RagdollPart {
+    int parent{-1}; ///< An earlier part, or -1 for the first one.
+    ShapeDesc shape;
+    Vec3 joint{0.0F}; ///< World position of the joint, and of the part's transform.
+    Quat rotation{1.0F, 0.0F, 0.0F, 0.0F};
+    Vec3 center{0.0F}; ///< Middle of the shape, relative to the joint.
+    float mass{5.0F};
+    float swing{0.6F}; ///< How far the part may lean from where it started, in radians.
+    float twist{0.3F};
+    Vec3 velocity{0.0F};
 };
 
 struct BodyTransform {
@@ -126,6 +148,21 @@ public:
     [[nodiscard]] std::optional<BodyTransform> Transform(BodyHandle handle) const;
     void SetTransform(BodyHandle handle, const BodyTransform& transform);
     void AddImpulse(BodyHandle handle, const Vec3& impulse);
+    /// Pushes at a place, so that the body also turns.
+    void AddImpulse(BodyHandle handle, const Vec3& impulse, const Vec3& at);
+    [[nodiscard]] Vec3 Velocity(BodyHandle handle) const;
+    /// Throws every loose body in reach outwards and up. `speed` is what a body of `kBlastMass`
+    /// gets at the centre; heavier ones get less.
+    void Blast(const Vec3& center, float reach, float speed);
+    static constexpr float kBlastMass = 20.0F;
+
+    /// Limbs joined at their ends. Neighbouring limbs pass through each other.
+    [[nodiscard]] Result<RagdollHandle> AddRagdoll(std::span<const RagdollPart> parts);
+    void Remove(RagdollHandle handle);
+    /// The body of one part, for pushing it. Invalid when there is no such part.
+    [[nodiscard]] BodyHandle PartOf(RagdollHandle handle, std::size_t part) const;
+    /// Where the joints of all parts are now. Empty for a dead handle.
+    [[nodiscard]] std::vector<BodyTransform> Limbs(RagdollHandle handle) const;
 
     [[nodiscard]] Result<CharacterHandle> AddCharacter(const CharacterDesc& desc,
                                                        const Vec3& position);
@@ -133,9 +170,12 @@ public:
     void Teleport(CharacterHandle handle, const Vec3& position);
     CharacterState Move(CharacterHandle handle, const CharacterMove& move, float stepSeconds);
 
+    /// What a ray can hit: everything, or only what never moves.
+    enum class RayTargets : std::uint8_t { All, Fixed };
     /// Nearest hit along a unit direction.
     [[nodiscard]] std::optional<RayHit> CastRay(const Vec3& origin, const Vec3& direction,
-                                                float maxDistance) const;
+                                                float maxDistance,
+                                                RayTargets targets = RayTargets::All) const;
     void Step(float stepSeconds);
     [[nodiscard]] PhysicsStats Stats() const;
 

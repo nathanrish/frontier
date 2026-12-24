@@ -1,6 +1,6 @@
 // Browser bootstrap (ADR-012): load the WASM runtime, pass it the URL settings, and connect it to
 // the page. All engine and game logic lives in C++.
-import { createAudio } from './audio.js';
+import { createAudio, SOUND_SLOTS } from './audio.js';
 import { createInterface } from './interface.js';
 import { deleteSave, loadSave, storeSave } from './saves.js';
 import { createScans, SCAN_LAYERS } from './scans.js';
@@ -92,7 +92,7 @@ async function start() {
   const status = () => JSON.parse(module.UTF8ToString(module._frontier_status()));
   const sound = () => {
     const at = module._frontier_sound() >> 2;
-    return module.HEAPF32.slice(at, at + 12);
+    return module.HEAPF32.slice(at, at + SOUND_SLOTS);
   };
   const restore = (text) => {
     const pointer = module.stringToNewUTF8(text);
@@ -116,6 +116,9 @@ async function start() {
     setCamera: (x, y, z, yaw, pitch) => module._frontier_set_camera(x, y, z, yaw, pitch),
     setPlayer: (x, z) => module._frontier_set_player(x, z),
   };
+
+  // The right button aims, so it must not open a menu.
+  byId('frontier-canvas').addEventListener('contextmenu', (event) => event.preventDefault());
 
   let diagnostics = query.get('hud') === '1';
   addEventListener('keydown', (event) => {

@@ -9,6 +9,7 @@ set(FRONTIER_SHADERS
     "kShadowSkinned=common,mesh,skin"
     "kSky=common,sky"
     "kWater=common,lighting,water"
+    "kSmoke=common,lighting,smoke"
     "kLight=common,lighting,screen,light_probe"
     "kLightBlur=common,screen,light_blur"
     "kCompose=common,screen,compose"

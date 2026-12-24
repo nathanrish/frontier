@@ -5,10 +5,25 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--ink); 
 kbd { display: inline-block; min-width: 1.2em; margin: 0 1px; padding: 1px 6px; border: 1px solid rgb(241 228 200 / 55%); border-radius: 4px; background: rgb(29 23 18 / 70%); font: 600 .85em/1.4 system-ui, sans-serif; text-align: center; }
 
 #play, #toast, #hud { pointer-events: none; }
+#fight { position: fixed; right: 24px; bottom: 22px; width: 172px; padding: 10px 14px; border-radius: 6px; background: rgb(29 23 18 / 62%); }
+#health { height: 6px; border-radius: 3px; background: rgb(241 228 200 / 22%); overflow: hidden; }
+#health i { display: block; height: 100%; background: var(--paper); transition: width .15s; }
+#ammo { display: flex; gap: 7px; margin-top: 10px; }
+#ammo i { width: 11px; height: 11px; border: 1px solid var(--paper); border-radius: 50%; }
+#ammo i.full { background: var(--rust); border-color: var(--rust); }
+#ammo.reloading { opacity: .45; }
+#sticks { margin-top: 6px; font-size: 13px; }
+#sticks:empty { display: none; }
+#crosshair { position: fixed; left: 50%; top: 50%; width: 5px; height: 5px; margin: -4px; border: 1.5px solid rgb(29 23 18 / 70%); border-radius: 50%; background: var(--paper); opacity: .6; }
+#crosshair.steady { opacity: 1; }
+#crosshair.hit { background: var(--rust); box-shadow: 0 0 0 5px rgb(217 138 78 / 55%); }
+#hurt { position: fixed; inset: 0; opacity: 0; background: radial-gradient(ellipse at center, transparent 45%, rgb(110 20 10 / 75%)); transition: opacity .25s; }
+#hurt.struck { opacity: 1 !important; transition: none; }
 #compass { position: fixed; top: 18px; left: 50%; width: min(440px, 60vw); height: 26px; transform: translateX(-50%); overflow: hidden; background: linear-gradient(90deg, transparent, rgb(29 23 18 / 60%) 20% 80%, transparent); }
 #compass::after { content: ''; position: absolute; left: 50%; bottom: 0; width: 2px; height: 6px; background: var(--paper); }
 #compass span { position: absolute; top: 2px; transform: translateX(-50%); font: 600 13px/1.6 Georgia, serif; letter-spacing: .06em; }
 #compass .goal { color: var(--rust); font-size: 15px; }
+#compass .threat { color: #e0452f; font-size: 11px; }
 #goal { position: fixed; top: 50px; left: 50%; transform: translateX(-50%); max-width: 80vw; padding: 3px 14px; border-radius: 4px; background: rgb(29 23 18 / 55%); text-align: center; }
 #distance { color: var(--rust); font-variant-numeric: tabular-nums; }
 #speech { position: fixed; bottom: 15vh; left: 50%; width: min(620px, 82vw); transform: translateX(-50%); padding: 14px 22px; border-left: 3px solid var(--rust); background: rgb(29 23 18 / 82%); font: 18px/1.5 Georgia, serif; }
@@ -31,4 +46,4 @@ kbd { display: inline-block; min-width: 1.2em; margin: 0 1px; padding: 1px 6px; 
 #title dl div { display: flex; gap: 16px; padding: 3px 0; }
 #title dt { width: 150px; }
 #title dd { margin: 0; }
-@media (prefers-reduced-motion: reduce) { #toast { transition: none; } }
+@media (prefers-reduced-motion: reduce) { #toast, #hurt, #health i { transition: none; } }

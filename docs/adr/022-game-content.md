@@ -1,6 +1,6 @@
 # ADR-022: One town, one errand, no combat
 
-**Status:** accepted, M3 and M4
+**Status:** accepted, M3 and M4. Combat has since been added, see [ADR-030](030-gunfight-and-tumbling-bodies.md)
 
 **Decision**
 
