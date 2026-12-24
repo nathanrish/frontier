@@ -310,10 +310,6 @@ MeshData Simple(ModelPart part) {
         builder.Cylinder({0.0F, -0.015F, 0.0F}, 0.03F, 0.052F, 0.052F, 9);
         builder.Limb({0.0F, 0.11F, 0.0F}, {0.03F, 0.19F, 0.0F}, 0.005F, 0.004F, 4);
         break;
-    case ModelPart::Puff:
-        builder.SetColor(kNeutral);
-        builder.Blob({0.0F, 0.0F, 0.0F}, Vec3{0.5F}, 0.10F, 9, 1);
-        break;
     case ModelPart::Spark:
         builder.SetColor(kNeutral);
         builder.Box({0.0F, 0.0F, 0.0F}, {0.018F, 0.018F, 0.50F});

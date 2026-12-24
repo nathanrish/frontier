@@ -49,7 +49,6 @@ enum class ModelPart : std::uint8_t {
     Revolver, ///< Grip at the origin, barrel along -Z.
     Beam,     ///< Tinted. A wooden block 1 m each way, for scaling.
     Dynamite, ///< One bundle of sticks, along Y.
-    Puff,     ///< Tinted. Dust or smoke, 1 m across.
     Spark,    ///< Tinted. A short streak along Z.
     Count
 };

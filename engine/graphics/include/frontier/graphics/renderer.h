@@ -88,6 +88,17 @@ struct DynamicBatch {
     bool castsShadow{true};
 };
 
+/// Soft, see-through smoke, dust or fire. Laid out as an Instance, which shares its vertex format.
+struct Puff {
+    Vec3 position{0.0F};
+    float size{1.0F}; ///< Metres across.
+    float glow{0.0F}; ///< Brightness of its own. At 0 the sun and sky light it.
+    float unused{0.0F};
+    Vec4 traits{0.0F};               ///< x makes this puff unlike others.
+    std::uint32_t tint{0xFF808080U}; ///< As in Instance, with the opacity in alpha.
+};
+static_assert(sizeof(Puff) == sizeof(Instance));
+
 /// Copies of a mesh made with CreateSkinnedMesh, each bent by its own pose.
 struct SkinnedBatch {
     MeshHandle mesh;
@@ -104,9 +115,11 @@ struct RenderScene {
     std::vector<StaticDraw> statics;
     std::vector<DynamicBatch> dynamics;
     std::vector<SkinnedBatch> bodies;
+    std::vector<Puff> puffs;        ///< In any order.
     std::vector<PointLight> lights; ///< The nearest kMaxPointLights to the camera are used.
 
     void Clear() {
+        puffs.clear();
         lights.clear();
         statics.clear();
         dynamics.clear();
@@ -241,6 +254,7 @@ private:
     rhi::PipelineHandle skinned_;
     rhi::PipelineHandle sky_;
     rhi::PipelineHandle water_;
+    rhi::PipelineHandle smoke_;
     rhi::PipelineHandle post_;
     rhi::PipelineHandle light_;
     rhi::PipelineHandle lightBlur_;

@@ -23,14 +23,15 @@ public:
     void Fuse(const Vec3& at);
     void Shake(float amount) { shake_ = std::min(1.0F, shake_ + amount); }
 
-    void Draw(DrawList& list, std::vector<PointLight>& lights, float alpha) const;
+    void Draw(DrawList& list, std::vector<Puff>& puffs, std::vector<PointLight>& lights,
+              float alpha) const;
     /// 0 to 1.
     [[nodiscard]] float Shaking() const noexcept { return shake_; }
     [[nodiscard]] std::size_t Count() const noexcept { return particles_.size(); }
 
 private:
     struct Particle {
-        ModelPart part{ModelPart::Puff};
+        bool streak{false}; ///< A bright line along the way it flies, instead of a puff.
         Vec3 position{0.0F};
         Vec3 velocity{0.0F};
         Vec3 tint{0.5F};
@@ -41,7 +42,9 @@ private:
         float age{0.0F};
         float weight{0.0F}; ///< Downward pull. Negative rises.
         float drag{0.0F};
-        bool glows{false};
+        float opacity{1.0F};
+        float glow{0.0F};
+        float seed{0.0F};
     };
     struct Flash {
         Vec3 position{0.0F};
@@ -51,7 +54,7 @@ private:
         float age{0.0F};
     };
 
-    void Add(const Particle& particle);
+    void Add(Particle particle);
     Vec3 Scatter(float amount);
 
     std::vector<Particle> particles_;

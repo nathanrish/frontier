@@ -17,7 +17,7 @@ constexpr float kTalkReach = 2.6F;
 constexpr float kPickupReach = 2.2F;
 constexpr float kMountReach = 2.9F;
 constexpr float kJudgeReach = 6.0F;
-constexpr float kAmbushRange = 82.0F;
+constexpr float kAmbushRange = 66.0F;
 constexpr float kSlowMotion = 0.28F;
 
 constexpr std::string_view kCole = "Silas Cole";
@@ -590,11 +590,12 @@ void Game::StepFight(float step) {
         .muzzle = (limbs[static_cast<std::size_t>(HumanLimb::RightForearm)] *
                    RevolverGrip(look_.height) * Pose{{0.0F, 0.055F, -0.28F}})
                       .position};
-    const std::uint32_t shots = fight_.Gun().Loaded() > 0 ? fight_.Shots() : 0U;
+    const auto loud = [this] { return fight_.Shots() + fight_.Loose().Blasts(); };
+    const std::uint32_t before = loud();
     const Gunfight::Harm harm = fight_.Step(
         shooter, trigger, collision_->Physics(),
         [this](const Vec3& place) { return collision_->Ready(place); }, step);
-    noise_ = shots != 0U && fight_.Shots() != shots ? 1.5F : std::max(0.0F, noise_ - step);
+    noise_ = loud() != before ? 1.5F : std::max(0.0F, noise_ - step);
     slow_ = std::max(slow_, fight_.Drama());
     vitality_.Step(step);
     if (harm.damage > 0.0F && !(fall_ && fall_->beaten)) {
@@ -1034,7 +1035,7 @@ void Game::OnExtract(double alpha, RenderScene& scene) {
     DrawBirds();
     const auto time = static_cast<float>(std::fmod(seconds_, 1000.0));
     fight_.Loose().Draw(draws_, blend);
-    fight_.Sights().Draw(draws_, scene.lights, blend);
+    fight_.Sights().Draw(draws_, scene.puffs, scene.lights, blend);
     draws_.Add(ModelPart::WindmillBlades,
                {town_.windmillHub, glm::angleAxis(time * 0.9F, Vec3{0.0F, 0.0F, 1.0F})}, Vec3{0.5F},
                Vec3{1.0F});
@@ -1066,8 +1067,7 @@ void Game::OnExtract(double alpha, RenderScene& scene) {
         const std::vector<Instance>& instances = draws_.Instances(part);
         if (!instances.empty()) {
             const bool shadow = part != ModelPart::RainDrop && part != ModelPart::Flame &&
-                                part != ModelPart::Lantern && part != ModelPart::Puff &&
-                                part != ModelPart::Spark;
+                                part != ModelPart::Lantern && part != ModelPart::Spark;
             scene.dynamics.push_back({meshes_.parts[i], instances, shadow});
         }
     }

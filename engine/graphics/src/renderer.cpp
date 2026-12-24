@@ -104,7 +104,7 @@ Renderer::~Renderer() {
         device_.Destroy(texture);
     }
     for (const rhi::PipelineHandle pipeline :
-         {terrain_, farTerrain_, object_, foliage_, sky_, water_, post_, light_, lightBlur_,
+         {terrain_, farTerrain_, object_, foliage_, sky_, water_, smoke_, post_, light_, lightBlur_,
           compose_, bloomDown_, bloomUp_, shadowTerrain_, shadowObject_, shadowFoliage_,
           shadowCutout_, skinned_, shadowSkinned_}) {
         device_.Destroy(pipeline);
@@ -274,6 +274,10 @@ Result<void> Renderer::CreatePipelines() {
     water.depth = rhi::DepthMode::TestOnly;
     water.cullBack = false;
     water.alphaBlend = true;
+    rhi::PipelineDesc smoke = water;
+    smoke.label = "smoke";
+    smoke.wgsl = shaders::kSmoke;
+    smoke.streams = std::span(instanced).last(1);
     rhi::PipelineDesc sky = water;
     sky.label = "sky";
     sky.wgsl = shaders::kSky;
@@ -348,12 +352,12 @@ Result<void> Renderer::CreatePipelines() {
     for (const Request& request :
          {Request{&terrain_, &terrain}, Request{&farTerrain_, &farTerrain},
           Request{&object_, &object}, Request{&foliage_, &foliage}, Request{&skinned_, &skinned},
-          Request{&water_, &water}, Request{&sky_, &sky}, Request{&post_, &post},
-          Request{&light_, &light}, Request{&lightBlur_, &lightBlur}, Request{&compose_, &compose},
-          Request{&bloomDown_, &bloomDown}, Request{&bloomUp_, &bloomUp},
-          Request{&shadowObject_, &shadowObject}, Request{&shadowFoliage_, &shadowFoliage},
-          Request{&shadowCutout_, &shadowCutout}, Request{&shadowTerrain_, &shadowTerrain},
-          Request{&shadowSkinned_, &shadowSkinned}}) {
+          Request{&water_, &water}, Request{&smoke_, &smoke}, Request{&sky_, &sky},
+          Request{&post_, &post}, Request{&light_, &light}, Request{&lightBlur_, &lightBlur},
+          Request{&compose_, &compose}, Request{&bloomDown_, &bloomDown},
+          Request{&bloomUp_, &bloomUp}, Request{&shadowObject_, &shadowObject},
+          Request{&shadowFoliage_, &shadowFoliage}, Request{&shadowCutout_, &shadowCutout},
+          Request{&shadowTerrain_, &shadowTerrain}, Request{&shadowSkinned_, &shadowSkinned}}) {
         const auto pipeline = device_.CreatePipeline(*request.desc);
         if (!pipeline) {
             return std::unexpected(pipeline.error());
@@ -803,6 +807,27 @@ Result<void> Renderer::DrawScene(const RenderScene& scene, const Mat4& viewProje
         return drawn;
     }
     stats_.drawCalls += 2;
+    if (!scene.puffs.empty()) {
+        std::vector<Puff> puffs = scene.puffs;
+        // Farthest first, since each lets some of what is behind it through.
+        std::ranges::sort(puffs, std::ranges::greater{}, [&](const Puff& puff) {
+            return glm::distance(puff.position, scene.camera.position);
+        });
+        const auto slice = device_.PushVertices(std::as_bytes(std::span(puffs)));
+        if (!slice) {
+            return std::unexpected(slice.error());
+        }
+        rhi::DrawDesc desc{.pipeline = smoke_,
+                           .uniforms = uniforms,
+                           .textures = shadowSet_,
+                           .count = 6,
+                           .instances = static_cast<std::uint32_t>(puffs.size())};
+        desc.streams[0].transient = *slice;
+        if (auto drawn = device_.Draw(desc); !drawn) {
+            return drawn;
+        }
+        ++stats_.drawCalls;
+    }
     device_.EndPass();
     return {};
 }
