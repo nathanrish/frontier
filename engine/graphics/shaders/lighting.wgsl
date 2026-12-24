@@ -95,7 +95,7 @@ fn snow_on(s: Surface, position: vec3f) -> f32 {
 fn shade(bare: Surface, position: vec3f) -> vec3f {
     var s = bare;
     let snow = snow_on(s, position);
-    s.albedo = mix(s.albedo, vec3f(0.74, 0.78, 0.84), snow);
+    s.albedo = mix(s.albedo, vec3f(0.74, 0.78, 0.84) * (0.86 + 0.14 * value_noise(position.xz * vec2f(0.55, 1.7))), snow);
     s.roughness = mix(s.roughness, 0.80, snow);
     let sun = frame.sun_direction.xyz;
     let view = normalize(frame.camera_time.xyz - position);

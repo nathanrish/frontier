@@ -989,8 +989,8 @@ Result<RenderStats> Renderer::Render(const RenderScene& scene) {
         cascades[i] = {matrices[i], *slice};
     }
     // Where the horizon is on the screen, from the top.
-    const float horizon = 0.5F + (0.5F * std::tan(scene.camera.pitch) /
-                                  std::tan(scene.camera.verticalFov * 0.5F));
+    const float horizon =
+        0.5F + (0.5F * std::tan(scene.camera.pitch) / std::tan(scene.camera.verticalFov * 0.5F));
     const PostUniforms postUniforms{{1.0F / static_cast<float>(sceneExtent_.width),
                                      1.0F / static_cast<float>(sceneExtent_.height), env.exposure,
                                      env.saturation},

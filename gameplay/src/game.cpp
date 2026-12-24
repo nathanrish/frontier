@@ -255,8 +255,7 @@ void Game::Interact() {
             subtitleSeconds_ = 0.0F;
             ++talkCount_;
         } else {
-            Say("Townsperson",
-                creatures_.Greet(*person_, position, hour_, WeatherRemark()), 5.0F);
+            Say("Townsperson", creatures_.Greet(*person_, position, hour_, WeatherRemark()), 5.0F);
         }
         break;
     case Action::Collect:
@@ -1116,11 +1115,11 @@ void Game::Hinder(MoveIntent& intent, bool rider) const {
 void Game::StrikeLightning() {
     // Close enough to feel, and close enough to be thrown when luck is out. Never in a fight.
     Random random((static_cast<std::uint64_t>(weather_.Strikes()) * 977U) + day_);
-    const float turn = random.Range(0.0F, 2.0F * kPi);
+    const float turn = follow_.Yaw() + random.Range(-1.0F, 1.0F); // Mostly where it can be seen.
     const float distance = random.Range(quest_.InFight() || dialog_ ? 38.0F : 5.0F, 60.0F);
     const Vec3 at = PlayerPosition();
     const Vec3 spot =
-        field_->Ground(at.x + (std::cos(turn) * distance), at.z + (std::sin(turn) * distance));
+        field_->Ground(at.x - (std::sin(turn) * distance), at.z - (std::cos(turn) * distance));
     const bool town = glm::length(Vec2{spot.x, spot.z}) < 90.0F;
     if (collision_->Ready(spot) && !town) {
         fight_.Strike(collision_->Physics(), {spot.x, std::max(spot.y, 0.0F), spot.z});
@@ -1185,7 +1184,7 @@ void Game::StepWeather(float step) {
     }
 }
 
-void Game::DrawFalling(const Vec3& eye) {
+void Game::DrawFalling(const Vec3& eye, const Vec3& daylight) {
     const Weather& weather = weather_.Current();
     const float share = SnowShare(Temperature(Now(), weather, PlaceAt(eye)));
     constexpr float kBox = 26.0F;
@@ -1197,7 +1196,7 @@ void Game::DrawFalling(const Vec3& eye) {
     };
     Random random(3);
     const auto scatter = [&](ModelPart part, float amount, const Vec3& drift, const Quat& turn,
-                             float closest) {
+                             float closest, const std::optional<Vec3>& glow) {
         const int count = static_cast<int>(amount);
         for (int i = 0; i < count; ++i) {
             const Vec3 start{random.Range(0.0F, kBox), random.Range(0.0F, kTall),
@@ -1206,14 +1205,20 @@ void Game::DrawFalling(const Vec3& eye) {
             const Vec3 one{wrap(at.x, eye.x, kBox), wrap(at.y, eye.y, kTall),
                            wrap(at.z, eye.z, kBox)};
             if (glm::distance(one, eye) > closest) { // Closer ones would look like sticks.
-                draws_.Add(part, {one, turn});
+                draws_.Add(part, {one, turn}, glow.value_or(Vec3{0.5F}), Vec3{1.0F},
+                           glow.has_value());
             }
         }
     };
     const Vec2 wind = weather_.Wind() * 0.25F;
     const Quat tilt(Vec3{0.0F, 1.0F, 0.0F}, glm::normalize(Vec3{-wind.x, 13.0F, -wind.y}));
-    scatter(ModelPart::RainDrop, weather.rain * 1100.0F * (1.0F - share), rainDrift_, tilt, 1.6F);
-    scatter(ModelPart::SnowFlake, weather.rain * 2200.0F * share, snowDrift_, Quat{0.92F, 0.23F, 0.23F, 0.23F}, 0.9F);
+    scatter(ModelPart::RainDrop, weather.rain * 1100.0F * (1.0F - share), rainDrift_, tilt, 1.6F,
+            std::nullopt);
+    // Flakes let light through, so they look as bright as the sky from every side.
+    const Quat along(Vec3{0.0F, 1.0F, 0.0F},
+                     glm::normalize(Vec3{-wind.x * 3.0F, 1.7F, -wind.y * 3.0F}));
+    scatter(ModelPart::SnowFlake, weather.rain * 4200.0F * share, snowDrift_, along, 1.8F,
+            glm::min(daylight * 0.85F, Vec3{1.0F}));
 }
 
 void Game::DrawDrift(const Vec3& eye, std::vector<Puff>& puffs) const {
@@ -1253,7 +1258,8 @@ void Game::DrawDrift(const Vec3& eye, std::vector<Puff>& puffs) const {
 }
 
 void Game::DrawBirds() {
-    if (LampLevel(hour_) > 0.6F || weather_.Current().rain > 0.4F || weather_.Current().wind > 1.1F) {
+    if (LampLevel(hour_) > 0.6F || weather_.Current().rain > 0.4F ||
+        weather_.Current().wind > 1.1F) {
         return;
     }
     const auto time = static_cast<float>(std::fmod(seconds_, 7200.0));
@@ -1344,7 +1350,7 @@ void Game::OnExtract(double alpha, RenderScene& scene) {
     DrawActors(blend);
     DrawHorses(scene);
     DrawPeople(scene);
-    DrawFalling(camera_.position);
+    DrawFalling(camera_.position, scene.environment.skyHorizon);
     DrawDrift(camera_.position, scene.puffs);
     DrawBirds();
     const auto time = static_cast<float>(std::fmod(seconds_, 1000.0));

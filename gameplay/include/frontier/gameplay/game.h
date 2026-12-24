@@ -165,7 +165,7 @@ private:
     void Settle(HorseDraw& horse) const;
     void DrawHorses(RenderScene& scene);
     void DrawCast(const Cast& cast, RenderScene& scene);
-    void DrawFalling(const Vec3& eye);
+    void DrawFalling(const Vec3& eye, const Vec3& daylight);
     /// Dust and loose snow that the wind carries past.
     void DrawDrift(const Vec3& eye, std::vector<Puff>& puffs) const;
     void StepWeather(float step);

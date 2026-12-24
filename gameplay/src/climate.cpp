@@ -8,9 +8,9 @@ namespace frontier {
 
 namespace {
 
-constexpr float kMildest = 15.0F;       ///< Mean over an ordinary day in town.
-constexpr float kDailySwing = 7.0F;     ///< Above it in the afternoon, below it before dawn.
-constexpr float kSpellSwing = 8.0F;     ///< Between the hottest and coldest days.
+constexpr float kMildest = 15.0F;        ///< Mean over an ordinary day in town.
+constexpr float kDailySwing = 7.0F;      ///< Above it in the afternoon, below it before dawn.
+constexpr float kSpellSwing = 8.0F;      ///< Between the hottest and coldest days.
 constexpr float kMetresPerDegree = 9.0F; ///< The mountains here are small, so they cool quickly.
 
 float SpellOf(std::uint32_t day) {
@@ -30,9 +30,8 @@ float InTown(const Clock& clock, const Weather& weather) {
 } // namespace
 
 float Daylight(double hour) {
-    return static_cast<float>(
-        Smoothstep(6.0F, 10.0F, static_cast<float>(hour)) *
-        (1.0F - Smoothstep(16.5F, 20.0F, static_cast<float>(hour))));
+    return static_cast<float>(Smoothstep(6.0F, 10.0F, static_cast<float>(hour)) *
+                              (1.0F - Smoothstep(16.5F, 20.0F, static_cast<float>(hour))));
 }
 
 float Spell(const Clock& clock) {

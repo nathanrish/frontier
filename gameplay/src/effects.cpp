@@ -184,20 +184,21 @@ void Effects::Fuse(const Vec3& at) {
 void Effects::Lightning(const Vec3& at) {
     // Down from the clouds in crooked steps, with a few arms that end in the air.
     constexpr float kTop = 190.0F;
-    constexpr int kSteps = 17;
+    constexpr int kSteps = 46;
     Vec3 from = at + Vec3{random_.Range(-30.0F, 30.0F), kTop, random_.Range(-30.0F, 30.0F)};
     for (int i = 1; i <= kSteps; ++i) {
         const float left = 1.0F - (static_cast<float>(i) / static_cast<float>(kSteps));
         const Vec3 straight = glm::mix(at, from, left / (left + (1.0F / kSteps)));
-        const float bend = i == kSteps ? 0.0F : 5.5F;
-        const Vec3 to = straight + Vec3{random_.Range(-bend, bend), 0.0F, random_.Range(-bend, bend)};
-        bolts_.push_back({from, to, 0.34F});
-        if (random_.Unit() < 0.35F && i < kSteps - 2) {
+        const float bend = i == kSteps ? 0.0F : 2.4F;
+        const Vec3 to =
+            straight + Vec3{random_.Range(-bend, bend), 0.0F, random_.Range(-bend, bend)};
+        bolts_.push_back({from, to, 0.24F});
+        if (random_.Unit() < 0.14F && i < kSteps - 8) {
             Vec3 arm = to;
-            for (int j = 0; j < 4; ++j) {
-                const Vec3 end = arm + Vec3{random_.Range(-9.0F, 9.0F), random_.Range(-11.0F, -4.0F),
-                                            random_.Range(-9.0F, 9.0F)};
-                bolts_.push_back({arm, end, 0.13F});
+            for (int j = 0; j < 7; ++j) {
+                const Vec3 end = arm + Vec3{random_.Range(-4.0F, 4.0F), random_.Range(-5.0F, -1.5F),
+                                            random_.Range(-4.0F, 4.0F)};
+                bolts_.push_back({arm, end, 0.10F});
                 arm = end;
             }
         }

@@ -19,9 +19,9 @@ const std::array<WeatherPreset, kWeatherPresets>& WeatherPresets() {
            .warmth = -7.0F}},
          {"fog", {.clouds = 0.55F, .fog = 1.0F, .wind = 0.08F, .warmth = -4.0F}},
          {"heat", {.clouds = 0.02F, .wind = 0.10F, .warmth = 14.0F}},
-         {"dust", {.clouds = 0.55F, .wind = 1.25F, .dust = 1.0F, .warmth = 3.0F}},
+         {"dust", {.clouds = 0.20F, .wind = 1.25F, .dust = 1.0F, .warmth = 3.0F}},
          {"blizzard",
-          {.clouds = 1.0F, .rain = 1.0F, .fog = 1.05F, .wind = 1.30F, .warmth = -29.0F}}}};
+          {.clouds = 1.0F, .rain = 1.0F, .fog = 1.55F, .wind = 1.30F, .warmth = -29.0F}}}};
     return kPresets;
 }
 
@@ -90,8 +90,8 @@ Environment EvaluateEnvironment(double hour, const Weather& weather, double seco
     env.wetness = wetness;
     const float mist = 0.35F * low;
     env.fogDensity = 0.00022F + (0.00025F * mist) + (0.0007F * weather.rain) +
-                     (0.0085F * weather.fog * weather.fog) + (0.021F * weather.dust * weather.dust) +
-                     (0.0003F * scorch);
+                     (0.0085F * weather.fog * weather.fog) +
+                     (0.030F * weather.dust * weather.dust) + (0.0003F * scorch);
     env.fogFalloff = 0.010F + (0.012F * weather.fog);
     // Eyes adapt quickly after sunset, before the moon gives any light.
     env.exposure = std::lerp(std::lerp(1.9F, 2.6F, night), 0.62F, std::sqrt(day));

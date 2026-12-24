@@ -16,7 +16,8 @@ struct OldVersion {
     std::string_view header;
     std::size_t missing;
 };
-constexpr std::array kOldVersions{OldVersion{"frontier-save 2", 1}, OldVersion{"frontier-save 1", 2}};
+constexpr std::array kOldVersions{OldVersion{"frontier-save 2", 1},
+                                  OldVersion{"frontier-save 1", 2}};
 
 struct Field {
     std::string_view name;
