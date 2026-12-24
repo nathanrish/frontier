@@ -32,13 +32,12 @@ Distant trees in Firefox, before and after:
 
 ![Distant trees](evidence/visuals/distant-trees.jpg)
 
-Faces do not move yet, deer are still made of rigid parts, and the cacti have no scans.
+Oaks come in three shapes and pines in two. Faces do not move yet, deer are still made of rigid parts, and the cacti have no scans.
 
 ## Ranked plan
 
 | Rank | Step | Why here | Main cost |
 | --- | --- | --- | --- |
-| 4 | Better trees: more than one shape of each | Oak crowns and [pictures of trees for the distance](adr/029-pictures-of-distant-trees.md) are done, but every oak is the same tree | Modelling time; most library trees are far too heavy |
 | 5 | Lighting from a photographed sky, and temporal anti-aliasing | Ties scanned surfaces together and stops shimmer | Graphics time |
 | 6 | Town buildings rebuilt with modelled trim, doors and interiors behind glass | Flat boxes show once the wood looks real | Modelling time |
 

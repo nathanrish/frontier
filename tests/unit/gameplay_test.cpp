@@ -8,6 +8,7 @@
 #include <cmath>
 #include <functional>
 #include <memory>
+#include <set>
 #include <string>
 #include <thread>
 #include <vector>
@@ -134,26 +135,48 @@ TEST(Props, ScannedVersionsUseImagesAndKeepTheirSize) {
     EXPECT_FALSE(BuildGrassCards().indices.empty());
 }
 
-TEST(PropMeshes, PicturesOfTreesFitTheTreesTheyStandFor) {
+TEST(PropMeshes, EveryShapeOfTreeHasItsOwnPicture) {
     const std::vector<MeshData> models(kScannedModels, BuildPropMesh(PropKind::Boulder).distant);
+    std::set<std::uint32_t> rows;
     for (const PropKind kind : {PropKind::Oak, PropKind::Pine}) {
-        const PropMesh tree = BuildScannedPropMesh(kind, models);
-        ASSERT_FALSE(tree.picture.indices.empty());
-        EXPECT_LT(tree.picture.indices.size(), tree.distant.indices.size() / 10);
-        const Bounds card = tree.picture.ComputeBounds();
-        const Bounds whole = tree.nearby.ComputeBounds();
-        EXPECT_NEAR(card.max.y, whole.max.y, 0.6F);
-        EXPECT_LT(card.min.y, -0.3F); // Reaches into the ground, for trees on slopes.
-        EXPECT_EQ(card.min.z, card.max.z);
-        for (const Vertex& vertex : tree.picture.vertices) {
-            // The first of four pictures in a row, in the oak's or the pine's two rows.
-            EXPECT_LE(vertex.uv & 0xFFFFU, 0x4000U);
-            EXPECT_EQ((vertex.uv >> 16U) >= 0x8000U, kind == PropKind::Pine);
-            EXPECT_EQ(vertex.normal >> 24U,
-                      static_cast<std::uint32_t>(SurfaceKind::TreePicture) * 8U);
+        ASSERT_GT(ShapesOf(kind), 1);
+        for (int shape = 0; shape < ShapesOf(kind); ++shape) {
+            const PropMesh tree = BuildScannedPropMesh(kind, models, shape);
+            const Bounds card = tree.picture.ComputeBounds();
+            const Bounds whole = tree.nearby.ComputeBounds();
+            EXPECT_NEAR(card.max.y, whole.max.y, 0.01F);
+            EXPECT_LT(card.min.y, -0.3F); // Reaches into the ground, for trees on slopes.
+            EXPECT_EQ(card.min.z, card.max.z);
+            EXPECT_LT(card.max.x, 5.7F); // Must fit the picture.
+            EXPECT_LT(card.max.y, 10.9F);
+            EXPECT_NEAR(tree.distant.ComputeBounds().max.y, whole.max.y, 1.5F); // Its shadow.
+            std::uint32_t low = 0xFFFFU;
+            std::uint32_t high = 0;
+            for (const Vertex& vertex : tree.picture.vertices) {
+                EXPECT_LE(vertex.uv & 0xFFFFU, 0x2000U); // The first of eight in the row.
+                EXPECT_EQ(vertex.normal >> 24U,
+                          static_cast<std::uint32_t>(SurfaceKind::TreePicture) * 8U);
+                low = std::min(low, vertex.uv >> 16U);
+                high = std::max(high, vertex.uv >> 16U);
+            }
+            EXPECT_EQ(low / 0x2000U, (high - 1U) / 0x2000U);
+            EXPECT_TRUE(rows.insert(low / 0x2000U).second);
         }
     }
     EXPECT_TRUE(BuildScannedPropMesh(PropKind::Shrub, models).picture.indices.empty());
+}
+
+TEST(PropMeshes, ShapesOfTreesAreMixedEvenly) {
+    std::array<int, static_cast<std::size_t>(ShapesOf(PropKind::Oak))> found{};
+    for (int i = 0; i < 3000; ++i) {
+        const auto step = static_cast<float>(i);
+        const PropPlacement place{.position = {step * 1.37F, 0.0F, step * -0.61F}};
+        ++found.at(static_cast<std::size_t>(ShapeAt(PropKind::Oak, place)));
+    }
+    for (const int count : found) {
+        EXPECT_GT(count, 850);
+    }
+    EXPECT_EQ(ShapeAt(PropKind::Boulder, {.position = {5.0F, 1.0F, 2.0F}}), 0);
 }
 
 TEST(Walker, WalksRunsAndTurns) {

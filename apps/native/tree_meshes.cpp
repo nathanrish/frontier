@@ -17,12 +17,14 @@ int main(int argc, char** argv) {
                    static_cast<std::streamsize>(count * sizeof(*data)));
     };
     for (const frontier::PropKind kind : {frontier::PropKind::Oak, frontier::PropKind::Pine}) {
-        const frontier::MeshData mesh = frontier::BuildScannedPropMesh(kind, {}).nearby;
-        const std::array counts{static_cast<std::uint32_t>(mesh.vertices.size()),
-                                static_cast<std::uint32_t>(mesh.indices.size())};
-        write(counts.data(), counts.size());
-        write(mesh.vertices.data(), mesh.vertices.size());
-        write(mesh.indices.data(), mesh.indices.size());
+        for (int shape = 0; shape < frontier::ShapesOf(kind); ++shape) {
+            const frontier::MeshData mesh = frontier::BuildScannedPropMesh(kind, {}, shape).nearby;
+            const std::array counts{static_cast<std::uint32_t>(mesh.vertices.size()),
+                                    static_cast<std::uint32_t>(mesh.indices.size())};
+            write(counts.data(), counts.size());
+            write(mesh.vertices.data(), mesh.vertices.size());
+            write(mesh.indices.data(), mesh.indices.size());
+        }
     }
     return file.good() ? 0 : 1;
 }

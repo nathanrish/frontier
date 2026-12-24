@@ -25,7 +25,8 @@ struct PropMesh {
 
 /// The same props for when the scanned images are loaded: leaves are pictures on cards, and the
 /// boulder is a scan. Cards need Material::Foliage.
-[[nodiscard]] PropMesh BuildScannedPropMesh(PropKind kind, std::span<const MeshData> models);
+[[nodiscard]] PropMesh BuildScannedPropMesh(PropKind kind, std::span<const MeshData> models,
+                                            int shape = 0);
 [[nodiscard]] MeshData BuildGrassCards();
 [[nodiscard]] constexpr bool HasLeafCards(PropKind kind) noexcept {
     return kind == PropKind::Pine || kind == PropKind::Oak || kind == PropKind::Shrub;

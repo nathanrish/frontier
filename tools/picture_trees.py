@@ -6,8 +6,9 @@
 Needs Pillow and numpy, and the foliage image of pack_assets.py. The results are committed, so a
 normal build does not run this. Run it again when the trees or the foliage image change.
 
-The image has four rows of four: eight sides of the oak, then eight of the pine. Side k is seen from
-the direction (sin a, 0, cos a) in the tree's own space, where a is k times 45 degrees.
+Each row of the image holds eight sides of one tree: first every shape of oak, then every shape of
+pine. Side k is seen from the direction (sin a, 0, cos a) in the tree's own space, where a is k times
+45 degrees.
 """
 import math
 import struct
@@ -21,23 +22,22 @@ from PIL import Image
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from pack_assets import DETAIL, SIZE, encoded, linear, save_cutout  # noqa: E402
 
-CELL = SIZE // 4
-FINE = 4  # rendered this many times larger, then averaged
+CELL = SIZE // 8
+FINE = 8  # rendered this many times larger, then averaged
 LEAF_CARD = 12
 FOOT = -0.5  # height of the picture's lower edge, in metres
-SIZES = (10.4, 11.4)  # width and height covered; both match TreePicture in prop_meshes.cpp
+COVER = 11.4  # width and height of a picture; both match TreePicture in prop_meshes.cpp
 VERTEX = np.dtype([("position", "<f4", 3), ("normal", "i1", 4), ("color", "u1", 4), ("uv", "<u2", 2)])
 
 
 def read(path):
     data, at, trees = Path(path).read_bytes(), 0, []
-    for _ in SIZES:
+    while at < len(data):
         vertices, indices = struct.unpack_from("<2I", data, at)
         v = np.frombuffer(data, VERTEX, vertices, at + 8)
         t = np.frombuffer(data, "<u4", indices, at + 8 + v.nbytes).reshape(-1, 3)
         at += 8 + v.nbytes + t.nbytes
         trees.append((v, t))
-    assert at == len(data)
     return trees
 
 
@@ -94,7 +94,7 @@ def side(job):
     v, t = read(path)[tree]
     tone, alpha = load_foliage(images)
     light, origin, step = shade_grid(v, t, alpha)
-    n, size = CELL * FINE, SIZES[tree]
+    n, size = CELL * FINE, COVER
     angle = k * math.pi / 4
     toward = np.array([math.sin(angle), 0, math.cos(angle)])
     axes = np.stack([[math.cos(angle), 0, -math.sin(angle)], [0, 1, 0], toward])
@@ -144,8 +144,8 @@ def main():
     color, facing = np.zeros((SIZE, SIZE, 3)), np.zeros((SIZE, SIZE, 3))
     cover = np.zeros((SIZE, SIZE))
     with ProcessPoolExecutor(6) as pool:
-        for tree, k, c, f, a in pool.map(side, [(path, out, tree, k) for tree in range(2) for k in range(8)]):
-            row, column = (tree * 2 + k // 4) * CELL, k % 4 * CELL
+        for tree, k, c, f, a in pool.map(side, [(path, out, tree, k) for tree in range(len(read(path))) for k in range(8)]):
+            row, column = tree * CELL, k * CELL
             at = np.s_[row:row + CELL, column:column + CELL]
             color[at], facing[at], cover[at] = c, f, a
             rows, columns = np.nonzero(a > 0.02)

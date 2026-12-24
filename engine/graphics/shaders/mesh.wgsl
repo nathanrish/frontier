@@ -44,11 +44,11 @@ fn toward_viewer(instance: MeshInstance) -> vec3f {
     return vec3f(away, 0.0).xzy / max(length(away), 0.001);
 }
 
-// Moves to the picture taken from the side the viewer is on. There are eight, four in a row.
+// Moves to the picture taken from the side the viewer is on. There are eight in a row.
 fn tree_uv(uv: vec2f, instance: MeshInstance) -> vec2f {
     let own = rotate(vec4f(-instance.rotation.xyz, instance.rotation.w), toward_viewer(instance));
     let side = (i32(round(atan2(own.x, own.z) * 1.2732395)) + 8) % 8;
-    return uv + vec2f(f32(side % 4), f32(side / 4)) * 0.25;
+    return uv + vec2f(f32(side) * 0.125, 0.0);
 }
 
 fn place(vertex: MeshVertex, instance: MeshInstance) -> vec3f {

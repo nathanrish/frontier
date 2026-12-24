@@ -2,6 +2,7 @@
 
 #include "frontier/gameplay/terrain_chunk.h"
 
+#include <bit>
 #include <cmath>
 #include <numbers>
 #include <utility>
@@ -170,6 +171,14 @@ Instance ToInstance(const PropPlacement& placement) {
     instance.SetRotation(YawRotation(placement.yaw));
     instance.tint = placement.tint;
     return instance;
+}
+
+int ShapeAt(PropKind kind, const PropPlacement& placement) {
+    // Of the place, not of the random numbers, so that adding a shape moves nothing.
+    const auto x = std::bit_cast<std::uint32_t>(placement.position.x);
+    const auto z = std::bit_cast<std::uint32_t>(placement.position.z);
+    const std::uint32_t mixed = ((x * 0x9E3779B1U) ^ z) * 0x85EBCA77U;
+    return static_cast<int>((mixed >> 16U) % static_cast<std::uint32_t>(ShapesOf(kind)));
 }
 
 } // namespace frontier

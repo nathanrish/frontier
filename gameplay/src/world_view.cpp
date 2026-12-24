@@ -69,13 +69,16 @@ WorldView::WorldView(std::shared_ptr<const TerrainField> field)
                   data.terrain = terrain_chunk::BuildMesh(*terrain, coord);
                   data.bounds = data.terrain.ComputeBounds();
                   const ScatteredProps props = ScatterProps(*terrain, coord);
-                  for (std::size_t kind = 0; kind < kPropKinds; ++kind) {
+                  for (std::size_t i = 0; i < kLooks; ++i) {
+                      const Look look = Looks()[i];
                       std::vector<Instance> instances;
-                      instances.reserve(props[kind].size());
-                      for (const PropPlacement& placement : props[kind]) {
-                          instances.push_back(ToInstance(placement));
+                      for (const PropPlacement& place :
+                           props[static_cast<std::size_t>(look.kind)]) {
+                          if (ShapeAt(look.kind, place) == look.shape) {
+                              instances.push_back(ToInstance(place));
+                          }
                       }
-                      data.props[kind] = GroupProps(coord, std::move(instances));
+                      data.props[i] = GroupProps(coord, std::move(instances));
                   }
                   return data;
               }),
@@ -96,12 +99,12 @@ Result<void> WorldView::OnGraphicsReady(Renderer& renderer) {
         target = {}; // Whatever it was, it went with the last renderer.
         return Replace(renderer, label, mesh, target);
     };
-    for (std::size_t kind = 0; kind < kPropKinds; ++kind) {
-        const PropMesh mesh = BuildPropMesh(static_cast<PropKind>(kind));
-        if (auto done = upload("prop", mesh.nearby, props_[kind].nearby); !done) {
+    for (std::size_t look = 0; look < kLooks; ++look) {
+        const PropMesh mesh = BuildPropMesh(Looks()[look].kind);
+        if (auto done = upload("prop", mesh.nearby, props_[look].nearby); !done) {
             return done;
         }
-        if (auto done = upload("prop-distant", mesh.distant, props_[kind].distant); !done) {
+        if (auto done = upload("prop-distant", mesh.distant, props_[look].distant); !done) {
             return done;
         }
     }
@@ -112,25 +115,25 @@ Result<void> WorldView::OnGraphicsReady(Renderer& renderer) {
 }
 
 Result<void> WorldView::UseScans(Renderer& renderer, std::span<const MeshData> models) {
-    for (std::size_t kind = 0; kind < kPropKinds; ++kind) {
-        const PropMesh mesh = BuildScannedPropMesh(static_cast<PropKind>(kind), models);
-        if (auto done = Replace(renderer, "prop", mesh.nearby, props_[kind].nearby); !done) {
+    for (std::size_t look = 0; look < kLooks; ++look) {
+        const PropMesh mesh = BuildScannedPropMesh(Looks()[look].kind, models, Looks()[look].shape);
+        if (auto done = Replace(renderer, "prop", mesh.nearby, props_[look].nearby); !done) {
             return done;
         }
-        if (auto done = Replace(renderer, "prop-distant", mesh.distant, props_[kind].distant);
+        if (auto done = Replace(renderer, "prop-distant", mesh.distant, props_[look].distant);
             !done) {
             return done;
         }
         if (mesh.middle.vertices.empty()) {
             continue;
         }
-        if (auto done = Replace(renderer, "prop-middle", mesh.middle, props_[kind].middle); !done) {
+        if (auto done = Replace(renderer, "prop-middle", mesh.middle, props_[look].middle); !done) {
             return done;
         }
         if (mesh.picture.vertices.empty()) {
             continue;
         }
-        if (auto done = Replace(renderer, "prop-picture", mesh.picture, props_[kind].picture);
+        if (auto done = Replace(renderer, "prop-picture", mesh.picture, props_[look].picture);
             !done) {
             return done;
         }
@@ -173,13 +176,13 @@ Result<void> WorldView::Stream(Vec3 focus, Renderer& renderer, JobSystem& jobs,
             }
             chunk.terrain = *terrain;
             chunk.bounds = data.bounds;
-            for (std::size_t kind = 0; kind < kPropKinds; ++kind) {
-                const auto props = batch(data.props[kind].instances);
+            for (std::size_t look = 0; look < kLooks; ++look) {
+                const auto props = batch(data.props[look].instances);
                 if (!props) {
                     return std::unexpected(props.error());
                 }
-                chunk.props[kind] = *props;
-                chunk.blocks[kind] = std::move(data.props[kind].blocks);
+                chunk.props[look] = *props;
+                chunk.blocks[look] = std::move(data.props[look].blocks);
             }
             return chunk;
         },
@@ -238,14 +241,14 @@ void WorldView::ExtractProps(const Chunk& chunk, float distance, RenderScene& sc
     Bounds all = chunk.bounds;
     all.min -= Vec3{4.0F, 0.0F, 4.0F};
     all.max += Vec3{4.0F, 14.0F, 4.0F};
-    for (std::size_t kind = 0; kind < kPropKinds; ++kind) {
-        const PropBatch& batch = chunk.props[kind];
-        const bool shrub = static_cast<PropKind>(kind) == PropKind::Shrub;
+    for (std::size_t look = 0; look < kLooks; ++look) {
+        const PropBatch& batch = chunk.props[look];
+        const bool shrub = Looks()[look].kind == PropKind::Shrub;
         if (batch.count == 0 || (shrub && distance > kShrubDistance)) {
             continue;
         }
-        const PropHandles& meshes = props_[kind];
-        const bool leafy = scanned_ && HasLeafCards(static_cast<PropKind>(kind));
+        const PropHandles& meshes = props_[look];
+        const bool leafy = scanned_ && HasLeafCards(Looks()[look].kind);
         const float detailed = leafy ? kCardDistance : kNearPropDistance;
         // Only decoration thins out with quality. Anything solid always shows.
         const float density = shrub ? quality_.vegetationDensity : 1.0F;
@@ -272,7 +275,7 @@ void WorldView::ExtractProps(const Chunk& chunk, float distance, RenderScene& sc
             continue;
         }
         const Vec3 eye = scene.camera.position;
-        for (const PropBlock& block : chunk.blocks[kind]) {
+        for (const PropBlock& block : chunk.blocks[look]) {
             draw(block, glm::distance(glm::clamp(eye, block.bounds.min, block.bounds.max), eye));
         }
     }
