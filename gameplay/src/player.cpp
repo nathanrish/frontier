@@ -66,9 +66,18 @@ Result<Walker> Walker::Create(PhysicsWorld& physics, const Tuning& tuning, const
 void Walker::Teleport(PhysicsWorld& physics, const Motion& target) {
     physics.Teleport(body_, target.position);
     current_ = previous_ = target;
-    velocity_ = Vec2{0.0F};
-    speed_ = 0.0F;
+    velocity_ = carried_ = Vec2{0.0F};
+    impact_ = speed_ = 0.0F;
     swimming_ = false;
+}
+
+void Walker::Launch(PhysicsWorld& physics, const Motion& from, const Vec3& velocity,
+                    const Vec2& carried) {
+    Teleport(physics, from);
+    physics.Teleport(body_, from.position, velocity);
+    carried_ = carried;
+    velocity_ = Vec2{velocity.x, velocity.z} - carried;
+    grounded_ = false;
 }
 
 float Walker::PhaseAt(float alpha) const {
@@ -134,7 +143,7 @@ void Walker::Step(PhysicsWorld& physics, const MoveIntent& intent,
             TurnTowards(current_.yaw, YawOf(intent.direction), tuning_.turnRate * stepSeconds);
     }
     CharacterMove move;
-    move.velocity = {velocity_.x, 0.0F, velocity_.y};
+    move.velocity = Velocity();
     move.floating = swimming_;
     move.jump = intent.jump && grounded_ && !swimming_;
     if (swimming_) {
@@ -143,10 +152,20 @@ void Walker::Step(PhysicsWorld& physics, const MoveIntent& intent,
         move.velocity.y = tuning_.jumpSpeed;
     }
     const CharacterState state = physics.Move(body_, move, stepSeconds);
-    const Vec2 moved{state.position.x - current_.position.x,
-                     state.position.z - current_.position.z};
+    const Vec2 moved =
+        Vec2{state.position.x - current_.position.x, state.position.z - current_.position.z} -
+        (carried_ * stepSeconds);
     current_.position = state.position;
     grounded_ = state.grounded;
+    impact_ = 0.0F;
+    if (grounded_ || swimming_) {
+        // In the air they keep the speed of what they left. Landing on something else shows.
+        const Vec2 under =
+            grounded_ ? Vec2{state.groundVelocity.x, state.groundVelocity.z} : Vec2{0.0F};
+        impact_ = glm::distance(carried_, under);
+        velocity_ += carried_ - under;
+        carried_ = under;
+    }
     // Measured, not requested, so legs stop when a wall does.
     const float measured = glm::length(moved) / stepSeconds;
     speed_ += (measured - speed_) * std::min(1.0F, 12.0F * stepSeconds);

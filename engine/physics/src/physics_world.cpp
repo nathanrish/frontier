@@ -145,6 +145,12 @@ Result<JPH::RefConst<JPH::Shape>> Finish(const JPH::ShapeSettings& settings) {
     return JPH::RefConst<JPH::Shape>(result.Get().GetPtr());
 }
 
+/// Lets a ray pass through everything that can be pushed.
+class FixedBodies final : public JPH::BodyFilter {
+public:
+    bool ShouldCollideLocked(const JPH::Body& body) const override { return !body.IsDynamic(); }
+};
+
 } // namespace
 
 struct PhysicsWorld::Impl {
@@ -238,6 +244,26 @@ Result<BodyHandle> PhysicsWorld::AddStatic(const StaticGeometry& geometry) {
                                        kStaticLayer);
     settings.mFriction = 0.7F;
     return impl_->Add(settings, JPH::EActivation::DontActivate);
+}
+
+Result<BodyHandle> PhysicsWorld::AddMoving(const StaticGeometry& geometry,
+                                           const BodyTransform& transform) {
+    if (!geometry) {
+        return std::unexpected(MakeError(ErrorCode::InvalidArgument, "geometry is empty"));
+    }
+    JPH::BodyCreationSettings settings(geometry.Get()->shape, ToJolt(transform.position),
+                                       ToJolt(transform.rotation), JPH::EMotionType::Kinematic,
+                                       kMovingLayer);
+    settings.mFriction = 0.9F;
+    return impl_->Add(settings, JPH::EActivation::Activate);
+}
+
+void PhysicsWorld::MoveTo(BodyHandle handle, const BodyTransform& transform, float stepSeconds) {
+    if (const JPH::BodyID* id = impl_->bodies.Get(handle)) {
+        impl_->system.GetBodyInterface().MoveKinematic(*id, ToJolt(transform.position),
+                                                       ToJolt(glm::normalize(transform.rotation)),
+                                                       stepSeconds);
+    }
 }
 
 Result<BodyHandle> PhysicsWorld::AddDynamic(const DynamicBodyDesc& desc) {
@@ -490,10 +516,10 @@ void PhysicsWorld::Remove(CharacterHandle handle) {
     impl_->characters.Remove(handle);
 }
 
-void PhysicsWorld::Teleport(CharacterHandle handle, const Vec3& position) {
+void PhysicsWorld::Teleport(CharacterHandle handle, const Vec3& position, const Vec3& velocity) {
     if (const Impl::Character* character = impl_->characters.Get(handle)) {
         character->body->SetPosition(ToJolt(position));
-        character->body->SetLinearVelocity(JPH::Vec3::sZero());
+        character->body->SetLinearVelocity(ToJolt(velocity));
     }
 }
 
@@ -532,6 +558,8 @@ CharacterState PhysicsWorld::Move(CharacterHandle handle, const CharacterMove& m
     state.grounded = body.GetGroundState() == JPH::CharacterVirtual::EGroundState::OnGround;
     if (state.grounded) {
         state.groundNormal = FromJolt(body.GetGroundNormal());
+        body.UpdateGroundVelocity();
+        state.groundVelocity = FromJolt(body.GetGroundVelocity());
     }
     return state;
 }
@@ -540,11 +568,11 @@ std::optional<RayHit> PhysicsWorld::CastRay(const Vec3& origin, const Vec3& dire
                                             float maxDistance, RayTargets targets) const {
     const JPH::RRayCast ray(ToJolt(origin), ToJolt(direction * maxDistance));
     JPH::RayCastResult result;
-    const JPH::SpecifiedBroadPhaseLayerFilter fixed{JPH::BroadPhaseLayer(0)};
-    const JPH::BroadPhaseLayerFilter all;
-    const JPH::BroadPhaseLayerFilter& layers =
-        targets == RayTargets::Fixed ? static_cast<const JPH::BroadPhaseLayerFilter&>(fixed) : all;
-    if (!impl_->system.GetNarrowPhaseQuery().CastRay(ray, result, layers)) {
+    const FixedBodies fixed;
+    const JPH::BodyFilter all;
+    if (!impl_->system.GetNarrowPhaseQuery().CastRay(
+            ray, result, {}, {},
+            targets == RayTargets::Fixed ? static_cast<const JPH::BodyFilter&>(fixed) : all)) {
         return std::nullopt;
     }
     RayHit hit;

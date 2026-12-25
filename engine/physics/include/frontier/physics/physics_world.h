@@ -120,6 +120,7 @@ struct CharacterState {
     Vec3 position{0.0F}; ///< Bottom of the capsule.
     Vec3 velocity{0.0F};
     Vec3 groundNormal{0.0F, 1.0F, 0.0F};
+    Vec3 groundVelocity{0.0F}; ///< Of whatever they stand on, such as a train.
     bool grounded{false};
 };
 
@@ -143,6 +144,11 @@ public:
                   std::span<const PlacedShape> shapes);
 
     [[nodiscard]] Result<BodyHandle> AddStatic(const StaticGeometry& geometry);
+    /// Goes where MoveTo sends it, whatever is in the way, and carries what stands on it.
+    [[nodiscard]] Result<BodyHandle> AddMoving(const StaticGeometry& geometry,
+                                               const BodyTransform& transform);
+    /// Where a moving body should be after the next step of this length.
+    void MoveTo(BodyHandle handle, const BodyTransform& transform, float stepSeconds);
     [[nodiscard]] Result<BodyHandle> AddDynamic(const DynamicBodyDesc& desc);
     void Remove(BodyHandle handle);
     [[nodiscard]] std::optional<BodyTransform> Transform(BodyHandle handle) const;
@@ -167,10 +173,10 @@ public:
     [[nodiscard]] Result<CharacterHandle> AddCharacter(const CharacterDesc& desc,
                                                        const Vec3& position);
     void Remove(CharacterHandle handle);
-    void Teleport(CharacterHandle handle, const Vec3& position);
+    void Teleport(CharacterHandle handle, const Vec3& position, const Vec3& velocity = Vec3{0.0F});
     CharacterState Move(CharacterHandle handle, const CharacterMove& move, float stepSeconds);
 
-    /// What a ray can hit: everything, or only what never moves.
+    /// What a ray can hit: everything, or only what nothing can push.
     enum class RayTargets : std::uint8_t { All, Fixed };
     /// Nearest hit along a unit direction.
     [[nodiscard]] std::optional<RayHit> CastRay(const Vec3& origin, const Vec3& direction,

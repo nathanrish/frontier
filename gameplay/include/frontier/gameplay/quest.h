@@ -19,8 +19,8 @@ struct Line {
 
 /// The story. First: find the lost mail wagon, get the mail past the people who robbed it, and
 /// decide what becomes of their leader, Silas Cole. Then: follow what is left of the gang into the
-/// mountains, and bring home his sister. Pure rules with no world access, so it can be tested on
-/// its own.
+/// mountains, and bring home his sister. Last: stop the train of the man who paid for it all. Pure
+/// rules with no world access, so it can be tested on its own.
 class Quest {
 public:
     /// Saved as numbers, so new stages go at the end. Fights are never saved: a loaded game starts
@@ -41,10 +41,16 @@ public:
         Pursuit,
         Verdict,
         Descent, ///< With Ruth Cole, down to the town.
-        Home
+        Home,
+        RideEast, ///< To the halt, where the last train is about to leave.
+        Boarding, ///< It is moving, and the player is not on it yet.
+        Roofs,
+        Brink, ///< It stands at the edge of the gorge.
+        Payroll,
+        Finished
     };
-    /// What became of Silas Cole, and later of Boone Tully. For Tully, `Released` means left behind
-    /// in the storm.
+    /// What became of Silas Cole, and later of Boone Tully and Hollis Vane. For Tully, `Released`
+    /// means left behind in the storm.
     enum class Fate : std::uint8_t { Open, Captured, Released, Killed };
     static constexpr std::uint8_t kAllMail = (1U << Settlement::kMailItems) - 1U;
 
@@ -69,20 +75,24 @@ public:
     /// The player went down, and tries again.
     void Retreat();
     void BeginChase();
+    void CatchTrain();
+    void BoardTrain();
     void BeginReckoning();
     void Decide(Fate fate);
 
     [[nodiscard]] Stage GetStage() const noexcept { return stage_; }
     [[nodiscard]] Fate ColesFate() const noexcept { return fate_; }
     [[nodiscard]] Fate TullysFate() const noexcept { return tully_; }
+    [[nodiscard]] Fate VanesFate() const noexcept { return vane_; }
     [[nodiscard]] std::uint32_t Letters() const noexcept { return letters_; }
     [[nodiscard]] bool InFight() const noexcept {
         return (stage_ >= Stage::Ambush && stage_ <= Stage::Reckoning) ||
-               (stage_ >= Stage::Assault && stage_ <= Stage::Verdict);
+               (stage_ >= Stage::Assault && stage_ <= Stage::Verdict) ||
+               (stage_ >= Stage::Boarding && stage_ <= Stage::Brink);
     }
     /// The leader has given up, and waits to hear what happens to him.
     [[nodiscard]] bool Deciding() const noexcept {
-        return stage_ == Stage::Reckoning || stage_ == Stage::Verdict;
+        return stage_ == Stage::Reckoning || stage_ == Stage::Verdict || stage_ == Stage::Brink;
     }
     /// Where a loaded game carries on: before the fight, if there is one.
     [[nodiscard]] Stage SavedStage() const noexcept;
@@ -98,7 +108,8 @@ public:
 
     /// Rejects combinations that play could not produce.
     [[nodiscard]] bool Restore(std::uint32_t stage, std::uint32_t mail, std::uint32_t fate,
-                               std::uint32_t letters = 0, std::uint32_t tully = 0);
+                               std::uint32_t letters = 0, std::uint32_t tully = 0,
+                               std::uint32_t vane = 0);
 
 private:
     void Advance(Stage stage);
@@ -107,9 +118,11 @@ private:
     Vec3 marshal_;
     Vec3 wagon_;
     HighCamp camp_;
+    Vec3 halt_{0.0F};
     Stage stage_{Stage::MeetMarshal};
     Fate fate_{Fate::Open};
     Fate tully_{Fate::Open};
+    Fate vane_{Fate::Open};
     std::uint8_t mail_{0};
     std::uint32_t letters_{0};
     std::uint32_t progress_{0};

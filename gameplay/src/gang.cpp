@@ -42,6 +42,18 @@ HumanLook TullyLook() {
     return look;
 }
 
+HumanLook VaneLook() {
+    HumanLook look = OutlawLook(6);
+    look.shirt = {0.420F, 0.400F, 0.360F};
+    look.vest = {0.120F, 0.060F, 0.070F};
+    look.trousers = {0.060F, 0.060F, 0.070F};
+    look.hat = {0.060F, 0.055F, 0.055F};
+    look.hair = {0.420F, 0.400F, 0.370F};
+    look.dye = {0.42F, 0.30F, 0.33F};
+    look.height = 1.0F;
+    return look;
+}
+
 HumanLook RuthLook() {
     HumanLook look = RandomLook(4);
     look.body = Body::Homesteader;
@@ -62,6 +74,15 @@ HumanLook ColeLook() {
     look.dye = {0.55F, 0.20F, 0.18F};
     look.height = 1.04F;
     return look;
+}
+
+HumanLook LeaderLook(Chief chief) {
+    switch (chief) {
+    case Chief::Tully: return TullyLook();
+    case Chief::Vane: return VaneLook();
+    case Chief::Cole: break;
+    }
+    return ColeLook();
 }
 
 } // namespace
@@ -234,11 +255,50 @@ FightSite BuildCampSite(const TerrainField& field, const HighCamp& camp, const C
     return site;
 }
 
+FightSite BuildTrainSite(const TerrainField& field, const Train& train, const TrainCrew& crew) {
+    FightSite site;
+    site.chief = Chief::Vane;
+    site.center = train.On(Train::Tail, Vec3{0.0F}).position;
+    const auto on = [&train](Train::Car car, float x, float height, float z) {
+        return train.On(car, {x, height + 0.05F, z}).position;
+    };
+    constexpr float kDeck = Train::kDeck;
+    constexpr float kRoof = Train::kRoof;
+    site.gunmen = {on(Train::Boxcar, 0.0F, kRoof, 1.5F), on(Train::Flat, -0.7F, kDeck, 0.6F),
+                   on(Train::Express, 0.3F, kRoof, 3.0F)};
+    if (!crew.warned) {
+        site.gunmen.push_back(on(Train::Tail, 0.6F, kDeck, -1.4F));
+        site.gunmen.push_back(on(Train::Express, -0.5F, kRoof, -3.0F));
+    }
+    if (crew.tully) {
+        site.tully = on(Train::Flat, 0.8F, kDeck, 3.0F);
+    }
+    site.leader = on(Train::Engine, 0.2F, kDeck, 2.3F);
+    // Loose freight, some of which should not travel with passengers.
+    const auto place = [&](ThingKind kind, Train::Car car, float x, float z) {
+        const Pose at = train.On(car, {x, kDeck + 0.48F, z});
+        const BodyTransform start{at.position, at.rotation};
+        site.things.push_back({.kind = kind, .current = start, .previous = start});
+    };
+    place(ThingKind::Powder, Train::Flat, 0.2F, -1.6F);
+    place(ThingKind::Powder, Train::Flat, 0.9F, -1.2F);
+    place(ThingKind::Crate, Train::Flat, -0.8F, 1.9F);
+    place(ThingKind::Crate, Train::Flat, 0.9F, 1.6F);
+    place(ThingKind::Barrel, Train::Tail, -0.9F, -1.2F);
+    place(ThingKind::Crate, Train::Tail, 0.7F, -0.4F);
+    if (crew.cole) {
+        site.cole =
+            field.Ground(site.center.x - 60.0F, site.center.z - 12.0F) + Vec3{0.0F, 0.1F, 0.0F};
+    }
+    return site;
+}
+
 Result<Gang::Outlaw*> Gang::Add(PhysicsWorld& physics, Role role, const Vec3& at, bool mounted) {
     Outlaw outlaw;
     outlaw.role = role;
     switch (role) {
-    case Role::Leader: outlaw.look = chief_ == Chief::Cole ? ColeLook() : TullyLook(); break;
+    case Role::Leader: outlaw.look = LeaderLook(chief_); break;
+    case Role::Tully: outlaw.look = TullyLook(); break;
     case Role::Cole: outlaw.look = ColeLook(); break;
     case Role::Ruth: outlaw.look = RuthLook(); break;
     default: outlaw.look = OutlawLook(outlaws_.size() + 20U); break;
@@ -274,11 +334,16 @@ Result<void> Gang::Spawn(PhysicsWorld& physics, const FightSite& site) {
         const auto added = Add(physics, role, at, mounted);
         return added ? Result<void>{} : std::unexpected(added.error());
     };
-    if (auto done = add(Role::Leader, site.leader, true); !done) {
+    if (auto done = add(Role::Leader, site.leader, chief_ != Chief::Vane); !done) {
         return done;
     }
     for (const Vec3& at : site.gunmen) {
         if (auto done = add(Role::Gunman, at, false); !done) {
+            return done;
+        }
+    }
+    if (site.tully) {
+        if (auto done = add(Role::Tully, *site.tully, false); !done) {
             return done;
         }
     }
@@ -504,7 +569,19 @@ void Gang::Release(PhysicsWorld& physics, bool captive) {
             outlaw.horseBody->Remove(physics);
             outlaw.horseBody.reset();
         }
-        const Motion& man = outlaw.walker->Current();
+        Motion man = outlaw.walker->Current();
+        if (!outlaw.horse) {
+            // There were horses on the train. His is led out beside it.
+            man.position = field_->Ground(man.position.x - 7.0F, man.position.z + 2.0F) +
+                           Vec3{0.0F, 0.1F, 0.0F};
+            auto horse = Walker::Create(physics, HorseTuning(), man);
+            if (!horse) {
+                outlaw.mood = Mood::Down;
+                continue;
+            }
+            outlaw.horse = std::make_unique<Walker>(*horse);
+            outlaw.riseFrom.reset();
+        }
         outlaw.horse->Teleport(physics, man);
         outlaw.rise = 0.0F;
         outlaw.mounted = true;
@@ -537,7 +614,7 @@ Vec2 Gang::Steer(const Vec3& from, const Vec2& toGoal, const PhysicsWorld& physi
 void Gang::FireAt(Outlaw& outlaw, const Target& target, const PhysicsWorld& physics) {
     const Vec3 muzzle = shape_.muzzle(DrawnOf(outlaw, 1.0F, 0.0F));
     const float distance = glm::distance(muzzle, target.chest);
-    const float speed = glm::length(target.velocity);
+    const float speed = glm::length(target.velocity - target.carried);
     // Distance and movement both spoil the aim, so riding hard is a defence.
     const float chance = std::clamp(0.46F - (distance * 0.0036F) - (speed * 0.022F) -
                                         (outlaw.mounted ? 0.10F : 0.0F),
@@ -579,7 +656,7 @@ void Gang::StepFighter(Outlaw& outlaw, const Target& target, PhysicsWorld& physi
     outlaw.aimYaw = outlaw.mounted ? std::clamp(turned, -2.0F, 2.0F) : 0.0F;
 
     outlaw.timer -= seconds;
-    const bool hides = outlaw.role == Role::Gunman;
+    const bool hides = outlaw.role == Role::Gunman || outlaw.role == Role::Tully;
     if (outlaw.timer <= 0.0F) {
         if (!engaged) {
             outlaw.peeking = false;
@@ -654,7 +731,8 @@ void Gang::StepRide(Outlaw& outlaw, const Target& target, PhysicsWorld& physics,
             }
         }
     } else if (outlaw.mood == Mood::Leaving) {
-        goal = {1.0F, -0.35F}; // East, as he was told.
+        // East, as Cole was told. From the train there is only the way back.
+        goal = chief_ == Chief::Vane ? Vec2{-0.7F, -1.0F} : Vec2{1.0F, -0.35F};
         pace = 0.75F;
     }
     MoveIntent intent;
@@ -756,8 +834,14 @@ void Gang::Step(const Target& target, const Wreckage& wreckage, PhysicsWorld& ph
         }
         if (outlaw.role == Role::Leader && outlaw.mood == Mood::Fighting &&
             (othersDone || outlaw.health <= 45.0F)) {
-            outlaw.mood = Mood::Running;
-            outlaw.health = 80.0F; // Two good hits, or one very good one.
+            if (outlaw.horse) {
+                outlaw.mood = Mood::Running;
+                outlaw.health = 80.0F; // Two good hits, or one very good one.
+            } else {
+                outlaw.mood = Mood::Beaten; // Nowhere to go.
+                outlaw.peeking = false;
+                outlaw.aim = outlaw.crouch = 0.0F;
+            }
         }
         if (outlaw.role == Role::Lookout && outlaw.mood <= Mood::Fighting &&
             ready(outlaw.walker->Current().position) && !wreckage.Stands(FightSite::kTower)) {
@@ -840,7 +924,7 @@ void Gang::Shoot(const Hit& hit, const Vec3& direction, PhysicsWorld& physics) {
         switch (outlaw.mood) {
         case Mood::Beaten: // A man on his knees. The player chose this.
             leaderDead_ = true;
-            Drop(outlaw, direction * 2.0F, physics);
+            Drop(outlaw, outlaw.walker->Velocity() + (direction * 2.0F), physics);
             break;
         case Mood::Running:
             outlaw.flinch = 1.0F;
@@ -870,7 +954,7 @@ void Gang::Shoot(const Hit& hit, const Vec3& direction, PhysicsWorld& physics) {
     outlaw.flinch = 1.0F;
     outlaw.timer = std::max(outlaw.timer, 0.45F); // A hit spoils the next shot.
     if (outlaw.health <= 0.0F) {
-        const Vec3 carried = outlaw.mounted ? outlaw.horse->Velocity() : Vec3{0.0F};
+        const Vec3 carried = (outlaw.mounted ? outlaw.horse : outlaw.walker)->Velocity();
         Drop(outlaw, carried + (direction * 2.6F) + Vec3{0.0F, 1.2F, 0.0F}, physics);
         push();
     }
@@ -901,7 +985,8 @@ void Gang::Blast(const Explosion& explosion, PhysicsWorld& physics) {
             const Vec3 throwMan = thrown(PositionOf(outlaw) + Vec3{0.0F, 0.9F, 0.0F});
             if (glm::length(throwMan) > 0.0F) {
                 outlaw.health = 0.0F;
-                Drop(outlaw, throwMan, physics);
+                Drop(outlaw, throwMan + (outlaw.mounted ? Vec3{0.0F} : outlaw.walker->Velocity()),
+                     physics);
             }
         }
     }

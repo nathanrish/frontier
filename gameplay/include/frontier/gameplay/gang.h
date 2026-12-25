@@ -6,6 +6,7 @@
 #include "frontier/gameplay/gunplay.h"
 #include "frontier/gameplay/high_camp.h"
 #include "frontier/gameplay/player.h"
+#include "frontier/gameplay/train.h"
 #include "frontier/gameplay/tumble.h"
 #include "frontier/gameplay/wreckage.h"
 
@@ -17,8 +18,8 @@
 
 namespace frontier {
 
-/// Who leads the gang: Silas Cole at the ford, Boone Tully at the mine.
-enum class Chief : std::uint8_t { Cole, Tully };
+/// Who leads them: Silas Cole at the ford, Boone Tully at the mine, Hollis Vane on the train.
+enum class Chief : std::uint8_t { Cole, Tully, Vane };
 /// Those on the player's side.
 enum class Friend : std::uint8_t { Ruth, Cole };
 
@@ -26,6 +27,7 @@ enum class Friend : std::uint8_t { Ruth, Cole };
 struct FightSite {
     static constexpr std::uint32_t kTower = 1;
     static constexpr std::uint32_t kPowderStore = 2;
+    // 3 is the bridge, which stands whether there is a fight or not.
 
     Chief chief{Chief::Cole};
 
@@ -33,6 +35,7 @@ struct FightSite {
     std::vector<Vec3> gunmen;
     std::optional<Vec3> lookout; ///< On the tower.
     std::vector<Vec3> riders;
+    std::optional<Vec3> tully; ///< As one of the gunmen.
     Vec3 leader{0.0F};
     std::vector<Vec3> escape; ///< The way the leader runs.
     Vec3 center{0.0F};
@@ -53,11 +56,22 @@ struct CampCrew {
 [[nodiscard]] FightSite BuildCampSite(const TerrainField& field, const HighCamp& camp,
                                       const CampCrew& crew);
 
+/// What the player did before changes who is on the train.
+struct TrainCrew {
+    bool tully{false};  ///< He got down from the mountain by himself.
+    bool warned{false}; ///< Tully talked, and two of the guards thought better of it.
+    bool cole{false};   ///< Rides along to help.
+};
+/// The guards on the train, while it stands at the halt.
+[[nodiscard]] FightSite BuildTrainSite(const TerrainField& field, const Train& train,
+                                       const TrainCrew& crew);
+
 /// Who the gang is shooting at.
 struct Target {
     Vec3 position{0.0F}; ///< Feet, or hooves.
     Vec3 chest{0.0F};
     Vec3 velocity{0.0F};
+    Vec3 carried{0.0F}; ///< The part of it that shooters on the same train do not notice.
     bool mounted{false};
     bool standing{true}; ///< Nobody shoots someone who is already down.
     bool hidden{false};  ///< Those who wait do not know where to look.
@@ -79,7 +93,7 @@ struct BodyShape {
     std::function<Vec3(const HumanDraw&)> muzzle{MuzzleOf};    ///< Of the revolver, in the world.
 };
 
-/// Silas Cole and the people who ride with him.
+/// The people the player fights, their leader, and those who come along to help.
 class Gang {
 public:
     enum class Mood : std::uint8_t {
@@ -149,7 +163,7 @@ public:
               float seconds) const;
 
 private:
-    enum class Role : std::uint8_t { Gunman, Lookout, Rider, Leader, Ruth, Cole };
+    enum class Role : std::uint8_t { Gunman, Lookout, Rider, Leader, Ruth, Cole, Tully };
     struct Outlaw {
         Role role{Role::Gunman};
         Mood mood{Mood::Waiting};

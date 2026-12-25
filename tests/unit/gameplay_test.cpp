@@ -408,8 +408,11 @@ public:
         }
         Frame();
     }
+    /// Gives up when the player falls, because the story then goes back to before the fight.
     bool FightUntil(double stage, int seconds) {
-        for (int i = 0; i < seconds * 60 && Value("stage") != stage; ++i) {
+        const double from = Value("stage");
+        for (int i = 0; i < seconds * 60 && Value("stage") != stage && Value("stage") >= from;
+             ++i) {
             // Hard after whoever runs, and closer to whoever stays in cover.
             const bool chase = Value("stage") == 6.0 || Value("stage") == 12.0;
             const auto last = game.Fight().Outlaws().Nearest(scene.camera.position, false);
@@ -420,6 +423,19 @@ public:
         }
         input.ReleaseAll();
         return Value("stage") == stage;
+    }
+
+    /// Who falls may try again, just like a person. Fights are not the same every time.
+    bool Win(const std::function<bool()>& attempt) {
+        for (int i = 0; i < 5; ++i) {
+            if (attempt()) {
+                return true;
+            }
+            input.ReleaseAll();
+            RunUntil(15.0, [&] { return !Flag("down"); });
+            Settle();
+        }
+        return false;
     }
 
     TerrainField field;
@@ -438,8 +454,12 @@ TEST(Ambush, CanBeWonAndTheLeaderBroughtHome) {
     ASSERT_TRUE(saved.has_value());
     EXPECT_EQ(saved->stage, 3U);
 
-    ASSERT_TRUE(rider.FightUntil(6.0, 240)) << rider.game.StatusJson();
-    ASSERT_TRUE(rider.FightUntil(7.0, 240)) << rider.game.StatusJson();
+    ASSERT_TRUE(rider.Win([&] {
+        rider.input.Set(Key::W, true);
+        const bool there = rider.RunUntil(20.0, [&] { return rider.Value("stage") == 5.0; });
+        rider.input.Set(Key::W, false);
+        return there && rider.FightUntil(6.0, 240) && rider.FightUntil(7.0, 240);
+    })) << rider.game.StatusJson();
     EXPECT_GT(rider.Value("hits"), 5.0);
 
     // Walk up to Cole, and choose.
@@ -627,9 +647,10 @@ TEST(Hunt, TheCampCanBeTakenAndRuthBroughtHome) {
     ASSERT_TRUE(rider.RunUntil(10.0, [&] { return rider.Value("stage") == 11.0; }))
         << rider.game.StatusJson();
     EXPECT_EQ(rider.Value("outlaws"), 4.0);
-    ASSERT_TRUE(rider.GoTo({-1812.0F, 20.0F}, 4.0, 30.0)) << rider.game.StatusJson();
-    ASSERT_TRUE(rider.FightUntil(12.0, 240)) << rider.game.StatusJson();
-    ASSERT_TRUE(rider.FightUntil(13.0, 240)) << rider.game.StatusJson();
+    ASSERT_TRUE(rider.Win([&] {
+        return rider.GoTo({-1812.0F, 20.0F}, 4.0, 30.0) && rider.FightUntil(12.0, 240) &&
+               rider.FightUntil(13.0, 240);
+    })) << rider.game.StatusJson();
     const auto near = [&] {
         const Vec3 tully = rider.game.Fight().Outlaws().LeaderPosition();
         rider.Face(tully.x, tully.z);
@@ -674,6 +695,219 @@ TEST(Hunt, ABlastOnTheSlopeBuriesTheCamp) {
     rider.Run(12.0);
     EXPECT_LE(rider.Value("outlaws"), 2.0) << rider.game.StatusJson();
     EXPECT_GT(rider.Value("health"), 0.0);
+}
+
+TEST(Railway, LiesLevelAndCrossesTheGorge) {
+    const TerrainField field;
+    for (float metres = 10.0F; metres < Railway::Length() - 10.0F; metres += 7.0F) {
+        const Railway::Spot spot = Railway::At(metres);
+        EXPECT_NEAR(Railway::Along(spot.position.x, spot.position.z), metres, 0.3F);
+        EXPECT_LT(std::abs(spot.direction.y), 0.06F) << metres;
+        const float ground = field.Height(spot.position.x, spot.position.z);
+        if (metres < Railway::BridgeStart() - 2.0F || metres > Railway::BridgeEnd() + 2.0F) {
+            EXPECT_NEAR(ground, spot.position.y - 0.35F, 0.3F) << metres;
+        }
+    }
+    const Vec3 middle =
+        Railway::At((Railway::BridgeStart() + Railway::BridgeEnd()) * 0.5F).position;
+    EXPECT_LT(field.Height(middle.x, middle.z), middle.y - 10.0F);
+    EXPECT_GT(field.Height(middle.x, middle.z), 1.0F); // Dry.
+}
+
+/// Someone who has to catch a train.
+class Stowaway : public Tracker {
+public:
+    bool Meet(Quest::Fate cole, Quest::Fate tully) {
+        const Vec3 tail = Railway::At(10.0F).position;
+        return Start(Quest::Stage::RideEast, cole, {tail.x - 106.0F, tail.z + 45.0F}, true, 3,
+                     tully);
+    }
+    const Train& Cars() const { return game.LastTrain(); }
+    /// Gallops up beside the last car, and jumps.
+    bool Board(double seconds) {
+        input.Set(Key::W, true);
+        input.Set(Key::Shift, true);
+        const bool beside = RunUntil(seconds, [&] {
+            const Vec3 at = Cars().On(Train::Tail, {3.4F, 0.0F, 1.0F}).position;
+            Face(at.x + (Cars().Velocity().x * 0.4F), at.z + (Cars().Velocity().z * 0.4F));
+            input.Set(Key::W, DistanceTo(at.x, at.z) > 1.0);
+            return Value("stage") == 17.0 && Raw("prompt") == "\"Jump aboard";
+        });
+        input.ReleaseAll();
+        Tap(Key::E);
+        return beside && RunUntil(3.0, [&] { return Value("stage") == 18.0; });
+    }
+    /// After a fall: whistles, mounts, and gallops after the train for one frame at a time.
+    void CatchUp() {
+        input.ReleaseAll();
+        const std::string prompt = Raw("prompt");
+        if (prompt == "\"Jump aboard" || prompt == "\"Mount") {
+            Tap(Key::E);
+        } else if (!Flag("mounted")) {
+            Tap(Key::H);
+            Run(0.5);
+        } else {
+            const Vec3 at = Cars().On(Train::Tail, {3.4F, 0.0F, 0.0F}).position;
+            const Vec3 lead = Cars().Velocity() * 0.4F;
+            Face(at.x + lead.x, at.z + lead.z);
+            input.Set(Key::W, true);
+            input.Set(Key::Shift, true);
+            Frame();
+        }
+    }
+    /// Goes forward car by car, over whatever is in the way, and shoots at whoever shows himself.
+    bool Forward(double seconds, const std::function<bool()>& done) {
+        int stuck = 0;
+        int overboard = 0;
+        for (int i = 0; i < static_cast<int>(seconds * 60.0) && !done(); ++i) {
+            const bool chasing = Value("stage") == 17.0 || Value("stage") == 18.0;
+            if (!Flag("aboard") && !Flag("down") && chasing && Cars().Speed() > 0.0F) {
+                if (++overboard > 45) { // Not just in the air between two cars.
+                    CatchUp();
+                    continue;
+                }
+            } else {
+                overboard = 0;
+            }
+            const Vec3 eye = scene.camera.position;
+            const auto threat = game.Fight().Outlaws().Nearest(eye);
+            input.ReleaseAll();
+            // Whoever stays in cover does not hold him up for long.
+            if (threat && i % 480 < 300 && glm::distance(*threat, eye) < 26.0F && !Flag("down")) {
+                Aim(*threat);
+                Frame();
+                continue;
+            }
+            const Vec3 lever = Cars().Lever();
+            Face(lever.x, lever.z);
+            stuck = Value("speed") < 1.0 ? stuck + 1 : 0;
+            input.Set(Key::W, true);
+            input.Set(Key::Space, stuck > 12 && stuck % 20 < 2);
+            Frame();
+        }
+        input.ReleaseAll();
+        return done();
+    }
+};
+
+TEST(LastTrain, CarriesWhoeverStandsOnIt) {
+    Stowaway rider;
+    ASSERT_TRUE(rider.Meet(Quest::Fate::Open, Quest::Fate::Captured));
+    ASSERT_TRUE(rider.Board(60.0)) << rider.game.StatusJson();
+    EXPECT_FALSE(rider.Flag("mounted"));
+    rider.Run(1.0);
+    const auto local = [&] {
+        const Pose car = rider.Cars().On(Train::Tail, Vec3{0.0F});
+        const Vec3 at{rider.Value("x"), rider.Value("y"), rider.Value("z")};
+        return glm::conjugate(car.rotation) * (at - car.position);
+    };
+    const Vec3 before = local();
+    const double z = rider.Value("z");
+    rider.Run(4.0);
+    EXPECT_GT(rider.Value("z"), z + 20.0);
+    EXPECT_LT(glm::distance(local(), before), 0.8F);
+    EXPECT_LT(rider.Value("speed"), 0.5); // Their own.
+    // Jumping straight up comes down on the same car.
+    rider.Tap(Key::Space);
+    rider.Run(1.5);
+    EXPECT_TRUE(rider.Flag("aboard"));
+    EXPECT_LT(rider.Value("horseDistance"), 40.0);
+    // Stepping off sideways is another matter.
+    const Pose beside = rider.Cars().On(Train::Tail, {30.0F, 0.0F, 0.0F});
+    rider.Face(beside.position.x, beside.position.z);
+    rider.input.Set(Key::W, true);
+    EXPECT_TRUE(rider.RunUntil(5.0, [&] { return rider.Flag("down"); }));
+    rider.input.ReleaseAll();
+    EXPECT_TRUE(rider.RunUntil(12.0, [&] { return !rider.Flag("down"); }));
+    EXPECT_GT(rider.Value("health"), 0.0);
+}
+
+TEST(LastTrain, CanBeStoppedBeforeTheBridge) {
+    Stowaway rider;
+    ASSERT_TRUE(rider.Meet(Quest::Fate::Released, Quest::Fate::Released));
+    ASSERT_TRUE(rider.Board(60.0)) << rider.game.StatusJson();
+    EXPECT_EQ(rider.Raw("weather"), "\"dust");
+    const auto saved = Decode(rider.game.Save());
+    ASSERT_TRUE(saved.has_value());
+    EXPECT_EQ(saved->stage, 16U);
+    ASSERT_TRUE(rider.Forward(600.0, [&] { return rider.Raw("prompt") == "\"Pull the brake"; }))
+        << rider.game.StatusJson();
+    RecordProperty("metres_left", static_cast<int>(rider.Value("bridgeDistance")));
+    rider.Tap(Key::E);
+    ASSERT_TRUE(rider.RunUntil(15.0, [&] { return rider.Value("trainSpeed") <= 0.0; }));
+    ASSERT_TRUE(rider.RunUntil(10.0, [&] { return !rider.Flag("bridge"); }));
+    ASSERT_TRUE(rider.Forward(60.0, [&] { return rider.Value("stage") == 19.0; }))
+        << rider.game.StatusJson();
+    ASSERT_TRUE(rider.RunUntil(20.0, [&] {
+        const Vec3 vane = rider.game.Fight().Outlaws().LeaderPosition();
+        rider.Face(vane.x, vane.z);
+        rider.input.Set(Key::W, rider.DistanceTo(vane.x, vane.z) > 1.2);
+        return rider.Raw("choice") == "\"Send him away";
+    })) << rider.game.StatusJson();
+    rider.input.ReleaseAll();
+    rider.Tap(Key::E);
+    EXPECT_EQ(rider.Value("stage"), 20.0);
+    EXPECT_EQ(rider.Value("vane"), 1.0);
+    rider.Run(2.0);
+    const auto kept = Decode(rider.game.Save());
+    ASSERT_TRUE(kept.has_value());
+    EXPECT_EQ(kept->vane, 1U);
+}
+
+TEST(LastTrain, GoesOverTheEdgeWhenNobodyStopsIt) {
+    Stowaway rider;
+    ASSERT_TRUE(rider.Meet(Quest::Fate::Open, Quest::Fate::Killed));
+    ASSERT_TRUE(rider.RunUntil(60.0, [&] {
+        const Vec3 at = rider.Cars().On(Train::Tail, {9.0F, 0.0F, 0.0F}).position;
+        rider.Face(at.x, at.z);
+        rider.input.Set(Key::W, true);
+        return rider.Value("stage") == 17.0;
+    }));
+    // Follows out of range, which is still inside the loaded ground.
+    ASSERT_TRUE(rider.RunUntil(240.0, [&] {
+        const Vec3 at = rider.Cars().On(Train::Tail, {34.0F, 0.0F, 30.0F}).position;
+        rider.Face(at.x, at.z);
+        rider.input.Set(Key::W, rider.DistanceTo(at.x, at.z) > 3.0);
+        rider.input.Set(Key::Shift, rider.DistanceTo(at.x, at.z) > 6.0);
+        return !rider.Flag("bridge");
+    })) << rider.game.StatusJson();
+    rider.input.ReleaseAll();
+    EXPECT_TRUE(rider.RunUntil(8.0, [&] { // In the gorge.
+        return rider.Cars().On(Train::Engine, Vec3{0.0F}).position.y < 9.0F;
+    }));
+    EXPECT_EQ(rider.Cars().GetState(), Train::State::Wrecked);
+    // And everything is as it was before, for another try.
+    ASSERT_TRUE(rider.RunUntil(20.0, [&] { return rider.Flag("bridge"); }));
+    EXPECT_NE(rider.Cars().GetState(), Train::State::Wrecked);
+    EXPECT_LT(rider.Cars().Front(), Train::kHaltAt + 5.0F);
+    EXPECT_LT(rider.Value("z"), 0.0);
+}
+
+TEST(Saving, KeepsTheThirdStory) {
+    const Settlement town = BuildSettlement(TerrainField{});
+    Quest quest(town);
+    ASSERT_TRUE(quest.Restore(15, 15, 1, 3, 2)); // Finished before there was a third one.
+    quest.FinishTalk();
+    EXPECT_EQ(quest.GetStage(), Quest::Stage::RideEast);
+    quest.CatchTrain();
+    quest.BoardTrain();
+    EXPECT_TRUE(quest.InFight());
+    EXPECT_EQ(quest.SavedStage(), Quest::Stage::RideEast);
+    quest.BeginReckoning();
+    quest.Decide(Quest::Fate::Released);
+    EXPECT_EQ(quest.GetStage(), Quest::Stage::Payroll);
+    EXPECT_FALSE(quest.Restore(18, 15, 0, 3, 1)); // In the middle of a fight.
+    EXPECT_FALSE(quest.Restore(20, 15, 0, 3, 1)); // Nobody has decided about Vane.
+    EXPECT_FALSE(quest.Restore(16, 15, 0, 3, 1, 1));
+    EXPECT_FALSE(quest.Restore(22, 15, 0, 3, 1, 1));
+    for (std::uint32_t cole = 0; cole <= 3; ++cole) {
+        for (std::uint32_t other = 1; other <= 3; ++other) {
+            ASSERT_TRUE(quest.Restore(15, 15, cole, 3, other));
+            EXPECT_GE(quest.MarshalLines().size(), 8U);
+            ASSERT_TRUE(quest.Restore(20, 15, cole, 3, 1, other));
+            EXPECT_GE(quest.MarshalLines().size(), 6U);
+        }
+    }
 }
 
 TEST(Saving, KeepsTheSecondStory) {
@@ -728,20 +962,20 @@ TEST(Saving, RejectsDamagedText) {
         return text;
     };
     EXPECT_FALSE(Decode("").has_value());
-    EXPECT_FALSE(Decode("frontier-save 4").has_value());
+    EXPECT_FALSE(Decode("frontier-save 5").has_value());
     // Saves from before the ambush still work.
-    std::string first = damaged("frontier-save 4", "frontier-save 1");
+    std::string first = damaged("frontier-save 5", "frontier-save 1");
     first.erase(first.find("fate="));
     EXPECT_TRUE(Decode(first).has_value());
     // And those from before the weather had days.
-    std::string third = damaged("frontier-save 4", "frontier-save 3");
+    std::string third = damaged("frontier-save 5", "frontier-save 3");
     third.erase(third.find("letters="));
     EXPECT_TRUE(Decode(third).has_value());
-    std::string second = damaged("frontier-save 4", "frontier-save 2");
+    std::string second = damaged("frontier-save 5", "frontier-save 2");
     second.erase(second.find("day="));
     EXPECT_TRUE(Decode(second).has_value());
-    EXPECT_FALSE(Decode(damaged("frontier-save 4", "frontier-save 1")).has_value());
-    EXPECT_FALSE(Decode(damaged("frontier-save 4", "frontier-save 2")).has_value());
+    EXPECT_FALSE(Decode(damaged("frontier-save 5", "frontier-save 1")).has_value());
+    EXPECT_FALSE(Decode(damaged("frontier-save 5", "frontier-save 2")).has_value());
     EXPECT_FALSE(Decode(damaged("weather=2", "weather=8")).has_value());
     EXPECT_FALSE(Decode(damaged("day=6", "day=-1")).has_value());
     EXPECT_EQ(back->day, 6U);

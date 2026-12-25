@@ -1,5 +1,7 @@
 #include "frontier/gameplay/scatter.h"
 
+#include "frontier/gameplay/railway.h"
+
 #include "frontier/gameplay/terrain_chunk.h"
 
 #include <bit>
@@ -35,7 +37,8 @@ std::uint32_t RandomTint(Random& random, float amount, float alpha) {
 
 bool Clear(float x, float z, float roadMargin) {
     return (x * x) + (z * z) > 150.0F * 150.0F && TerrainField::RoadDistance(x, z) > roadMargin &&
-           TerrainField::TrailDistance(x, z) > roadMargin * 0.4F;
+           TerrainField::TrailDistance(x, z) > roadMargin * 0.4F &&
+           Railway::Distance(x, z) > roadMargin + 2.0F;
 }
 
 } // namespace

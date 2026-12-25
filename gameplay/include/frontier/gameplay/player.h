@@ -62,6 +62,9 @@ public:
     void Step(PhysicsWorld& physics, const MoveIntent& intent, std::span<const Obstacle> obstacles,
               float stepSeconds);
     void Teleport(PhysicsWorld& physics, const Motion& target);
+    /// Throws the walker through the air from a place, over ground that moves at `carried`.
+    void Launch(PhysicsWorld& physics, const Motion& from, const Vec3& velocity,
+                const Vec2& carried);
     /// Takes the body out of the world. The walker must not be used afterwards.
     void Remove(PhysicsWorld& physics) const { physics.Remove(body_); }
     /// Keeps the drawn position still for a step in which Step does not run.
@@ -74,7 +77,14 @@ public:
     [[nodiscard]] Motion At(float alpha) const { return Blend(previous_, current_, alpha); }
     [[nodiscard]] float PhaseAt(float alpha) const;
     [[nodiscard]] float Speed() const noexcept { return speed_; }
-    [[nodiscard]] Vec3 Velocity() const noexcept { return {velocity_.x, 0.0F, velocity_.y}; }
+    [[nodiscard]] Vec3 Velocity() const noexcept {
+        return {velocity_.x + carried_.x, 0.0F, velocity_.y + carried_.y};
+    }
+    /// The part of the velocity that comes from what they stand on, or last stood on.
+    [[nodiscard]] Vec3 Carried() const noexcept { return {carried_.x, 0.0F, carried_.y}; }
+    /// How sharply the ground changed speed under the feet in the last step, as when somebody
+    /// jumps from a train.
+    [[nodiscard]] float Impact() const noexcept { return impact_; }
     [[nodiscard]] bool Grounded() const noexcept { return grounded_; }
     [[nodiscard]] bool Swimming() const noexcept { return swimming_; }
     /// Smoothed 0 to 1, for animation.
@@ -93,7 +103,9 @@ private:
     CharacterHandle body_;
     Motion current_;
     Motion previous_;
-    Vec2 velocity_{0.0F};
+    Vec2 velocity_{0.0F}; ///< Over the ground, which may itself be moving.
+    Vec2 carried_{0.0F};
+    float impact_{0.0F};
     float speed_{0.0F};
     float phase_{0.0F};
     float previousPhase_{0.0F};

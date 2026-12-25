@@ -1,5 +1,7 @@
 #include "frontier/gameplay/settlement.h"
 
+#include "frontier/gameplay/train.h"
+
 #include "frontier/gameplay/models.h"
 
 #include <array>
@@ -502,6 +504,8 @@ Settlement BuildSettlement(const TerrainField& field) {
     AddTowers(mesh, windows, town);
     AddWagon(field, windows, town);
     AddMine(field, windows, town);
+    const std::vector<PlacedShape> halt = HaltColliders();
+    town.colliders.insert(town.colliders.end(), halt.begin(), halt.end());
     town.buildings = mesh.Take();
     town.windows = windows.Take();
 

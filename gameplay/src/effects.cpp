@@ -123,6 +123,33 @@ void Effects::Dust(const Vec3& at, const Vec3& direction, const Vec3& tint, int 
     }
 }
 
+void Effects::Smoke(const Vec3& at, const Vec3& velocity) {
+    Add({.position = at + Scatter(0.1F),
+         .velocity = velocity + Scatter(0.5F),
+         .tint = kSoot * 1.8F,
+         .fade = kSmoke,
+         .size = 0.45F,
+         .growth = 1.3F,
+         .life = random_.Range(1.6F, 2.6F),
+         .weight = -0.5F,
+         .drag = 0.9F,
+         .opacity = 0.62F});
+}
+
+void Effects::Sparks(const Vec3& at, const Vec3& velocity) {
+    for (int i = 0; i < 2; ++i) {
+        Add({.streak = true,
+             .position = at,
+             .velocity =
+                 (velocity * random_.Range(0.5F, 1.4F)) + Scatter(1.8F) + Vec3{0.0F, 1.6F, 0.0F},
+             .tint = {1.0F, 0.80F, 0.40F},
+             .fade = kFire,
+             .size = random_.Range(0.3F, 0.7F),
+             .life = random_.Range(0.15F, 0.40F),
+             .weight = 9.0F});
+    }
+}
+
 void Effects::Splash(const Vec3& at) {
     Dust(at, {0.0F, 1.0F, 0.0F}, {0.62F, 0.68F, 0.72F}, 9, 4.5F);
 }
