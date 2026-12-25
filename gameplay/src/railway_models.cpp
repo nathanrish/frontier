@@ -125,8 +125,9 @@ MeshData Tender() {
     Material(builder, kCoal, SurfaceKind::Stone);
     builder.Box({0.0F, 1.98F, 0.0F}, {2.5F, 0.08F, 5.0F});
     for (int i = 0; i < 26; ++i) {
+        const int row = i / 5;
         const float x = 1.0F - (0.4F * static_cast<float>(i % 6));
-        const float z = 2.2F - (0.88F * static_cast<float>(i / 5));
+        const float z = 2.2F - (0.88F * static_cast<float>(row));
         const float size = 0.16F + (0.03F * static_cast<float>((i * 7) % 5));
         builder.Blob({x, 2.0F, z}, {size, size * 0.5F, size * 1.1F}, 0.3F,
                      static_cast<std::uint64_t>(i) + 40U);
