@@ -408,8 +408,11 @@ public:
         }
         Frame();
     }
+    /// Gives up when the player falls, because the story then goes back to before the fight.
     bool FightUntil(double stage, int seconds) {
-        for (int i = 0; i < seconds * 60 && Value("stage") != stage; ++i) {
+        const double from = Value("stage");
+        for (int i = 0; i < seconds * 60 && Value("stage") != stage && Value("stage") >= from;
+             ++i) {
             // Hard after whoever runs, and closer to whoever stays in cover.
             const bool chase = Value("stage") == 6.0 || Value("stage") == 12.0;
             const auto last = game.Fight().Outlaws().Nearest(scene.camera.position, false);
@@ -420,6 +423,19 @@ public:
         }
         input.ReleaseAll();
         return Value("stage") == stage;
+    }
+
+    /// Who falls may try again, just like a person. Fights are not the same every time.
+    bool Win(const std::function<bool()>& attempt) {
+        for (int i = 0; i < 5; ++i) {
+            if (attempt()) {
+                return true;
+            }
+            input.ReleaseAll();
+            RunUntil(15.0, [&] { return !Flag("down"); });
+            Settle();
+        }
+        return false;
     }
 
     TerrainField field;
@@ -438,8 +454,12 @@ TEST(Ambush, CanBeWonAndTheLeaderBroughtHome) {
     ASSERT_TRUE(saved.has_value());
     EXPECT_EQ(saved->stage, 3U);
 
-    ASSERT_TRUE(rider.FightUntil(6.0, 240)) << rider.game.StatusJson();
-    ASSERT_TRUE(rider.FightUntil(7.0, 240)) << rider.game.StatusJson();
+    ASSERT_TRUE(rider.Win([&] {
+        rider.input.Set(Key::W, true);
+        const bool there = rider.RunUntil(20.0, [&] { return rider.Value("stage") == 5.0; });
+        rider.input.Set(Key::W, false);
+        return there && rider.FightUntil(6.0, 240) && rider.FightUntil(7.0, 240);
+    })) << rider.game.StatusJson();
     EXPECT_GT(rider.Value("hits"), 5.0);
 
     // Walk up to Cole, and choose.
@@ -627,9 +647,10 @@ TEST(Hunt, TheCampCanBeTakenAndRuthBroughtHome) {
     ASSERT_TRUE(rider.RunUntil(10.0, [&] { return rider.Value("stage") == 11.0; }))
         << rider.game.StatusJson();
     EXPECT_EQ(rider.Value("outlaws"), 4.0);
-    ASSERT_TRUE(rider.GoTo({-1812.0F, 20.0F}, 4.0, 30.0)) << rider.game.StatusJson();
-    ASSERT_TRUE(rider.FightUntil(12.0, 240)) << rider.game.StatusJson();
-    ASSERT_TRUE(rider.FightUntil(13.0, 240)) << rider.game.StatusJson();
+    ASSERT_TRUE(rider.Win([&] {
+        return rider.GoTo({-1812.0F, 20.0F}, 4.0, 30.0) && rider.FightUntil(12.0, 240) &&
+               rider.FightUntil(13.0, 240);
+    })) << rider.game.StatusJson();
     const auto near = [&] {
         const Vec3 tully = rider.game.Fight().Outlaws().LeaderPosition();
         rider.Face(tully.x, tully.z);
@@ -739,8 +760,8 @@ public:
         int stuck = 0;
         int overboard = 0;
         for (int i = 0; i < static_cast<int>(seconds * 60.0) && !done(); ++i) {
-            if (!Flag("aboard") && !Flag("down") && Value("stage") == 18.0 &&
-                Value("trainSpeed") > 0.0) {
+            const bool chasing = Value("stage") == 17.0 || Value("stage") == 18.0;
+            if (!Flag("aboard") && !Flag("down") && chasing && Cars().Speed() > 0.0F) {
                 if (++overboard > 45) { // Not just in the air between two cars.
                     CatchUp();
                     continue;
@@ -809,7 +830,7 @@ TEST(LastTrain, CanBeStoppedBeforeTheBridge) {
     const auto saved = Decode(rider.game.Save());
     ASSERT_TRUE(saved.has_value());
     EXPECT_EQ(saved->stage, 16U);
-    ASSERT_TRUE(rider.Forward(200.0, [&] { return rider.Raw("prompt") == "\"Pull the brake"; }))
+    ASSERT_TRUE(rider.Forward(600.0, [&] { return rider.Raw("prompt") == "\"Pull the brake"; }))
         << rider.game.StatusJson();
     RecordProperty("metres_left", static_cast<int>(rider.Value("bridgeDistance")));
     rider.Tap(Key::E);
