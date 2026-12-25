@@ -14,6 +14,7 @@
 #include "frontier/gameplay/settlement.h"
 #include "frontier/gameplay/sky.h"
 #include "frontier/gameplay/terrain_field.h"
+#include "frontier/gameplay/train.h"
 #include "frontier/gameplay/weather.h"
 #include "frontier/gameplay/world_view.h"
 #include "frontier/runtime/engine.h"
@@ -52,6 +53,9 @@ struct SoundState {
     float reloads{0.0F};   ///< Counter.
     float tension{0.0F};   ///< A fight is going on.
     float rumble{0.0F};    ///< Snow coming down a mountain.
+    float train{0.0F};     ///< How near and how fast it is.
+    float horn{0.0F};      ///< Counter. The steam whistle.
+    float squeal{0.0F};    ///< Its brakes.
 };
 
 /// What Ruth Cole wrote, and what the player makes of it.
@@ -111,9 +115,20 @@ public:
     [[nodiscard]] const Camera& GetCamera() const noexcept { return camera_; }
     [[nodiscard]] const Settlement& Town() const noexcept { return town_; }
     [[nodiscard]] const Gunfight& Fight() const noexcept { return fight_; }
+    [[nodiscard]] const Train& LastTrain() const noexcept { return train_; }
 
 private:
-    enum class Action : std::uint8_t { None, Talk, Collect, Kindle, Mount, Dismount, Judge };
+    enum class Action : std::uint8_t {
+        None,
+        Talk,
+        Collect,
+        Kindle,
+        Mount,
+        Dismount,
+        Judge,
+        Leap,
+        Brake
+    };
     struct TimedLine {
         Line line;
         float seconds{3.0F};
@@ -172,6 +187,26 @@ private:
     void StepAssault();
     /// Tully, once the player has decided about him, and Ruth.
     void TellVerdict(Quest::Fate fate);
+    // The train, in game_train.cpp.
+    void StepTrain(float step);
+    void StepLastTrain(float step);
+    [[nodiscard]] Result<void> PrepareTrain();
+    /// Puts the train and the bridge where the story has them.
+    void SetRailway();
+    void SetBridge(bool stands);
+    [[nodiscard]] bool BridgeStands() const;
+    void TellVane(Quest::Fate fate);
+    [[nodiscard]] bool Aboard() const;
+    /// Loaded ground or a train car holds up whatever is there.
+    [[nodiscard]] bool Carried(const Vec3& at) const;
+    [[nodiscard]] bool LeverInReach() const;
+    void PullBrake();
+    [[nodiscard]] std::optional<Vec3> LeapTarget() const;
+    void LeapAboard();
+    /// Whoever comes off a moving train does not stay on their feet.
+    void LandHard();
+    [[nodiscard]] Vec2 RoofWind() const;
+    void DrawRailway(float alpha);
     [[nodiscard]] CampCrew Crew() const;
     /// The fight that is prepared, or was, is the one at the mine.
     [[nodiscard]] bool CampPrepared() const {
@@ -189,6 +224,8 @@ private:
     void StepFalls(float step);
     void KnockDown(const Vec3& velocity, bool horseToo, bool beaten);
     void StartOver();
+    /// Back to just before the fight.
+    void Rewind(std::string_view remark);
     /// Sets up the next fight, or those who ride along after one.
     void PrepareFight();
     void Judge(Quest::Fate fate);
@@ -298,6 +335,14 @@ private:
     std::uint32_t hurts_{0};
     std::deque<TimedLine> script_;
 
+    Train train_;
+    bool braked_{false}; ///< The player has pulled the lever.
+    bool blown_{false};  ///< The bridge is gone.
+    bool toldVane_{false};
+    std::uint32_t horns_{0};
+    float fuse_{0.0F}; ///< Seconds that the train has stood before the bridge.
+    float lost_{0.0F}; ///< Seconds since it went over the edge.
+    float ride_{0.0F}; ///< Seconds that the player has been chasing it.
     bool mounted_{false};
     float horseCalled_{0.0F}; ///< Seconds the horse keeps coming.
     float horseIdle_{0.0F};

@@ -1,5 +1,7 @@
 #include "frontier/gameplay/quest.h"
 
+#include "frontier/gameplay/railway.h"
+
 #include <algorithm>
 #include <bit>
 
@@ -137,9 +139,77 @@ constexpr std::array kTullyLeft{Line{kMarshal, "Tully?"},
 constexpr std::array kTullyKilled{
     Line{kMarshal, "Tully?"}, Line{kYou, "He is not coming down."},
     Line{kMarshal, "I will not pretend to be sorry. But I am sorry for you."}};
-constexpr std::array kLater{
-    Line{kMarshal, "Snow is off the lower road. Folk are talking about you as if you had put it "
-                   "there."}};
+
+// The third story. How the marshal knows depends on what became of Tully, and who can help on what
+// became of Cole.
+constexpr std::array kNewsCaptured{
+    Line{kMarshal, "Tully talks in his sleep. So I kept him awake, and he talked some more."},
+    Line{kMarshal, "Hollis Vane. The railroad's own agent. He paid Cole to stop that wagon, and he "
+                   "paid Tully to finish it."}};
+constexpr std::array kNewsReleased{
+    Line{kMarshal, "Boone Tully walked down off that mountain. Frost took two of his fingers. He "
+                   "was seen at the halt, shaking hands with what is left."},
+    Line{kMarshal, "The man he shook hands with is Hollis Vane. The railroad's own agent. That is "
+                   "who has been paying them, all this time."}};
+constexpr std::array kNewsKilled{
+    Line{kMarshal,
+         "They brought Tully's coat down. There was a bank draft sewn in the lining, and a "
+         "name on it."},
+    Line{kMarshal, "Hollis Vane. The railroad's own agent. He has been paying them, all this "
+                   "time."}};
+constexpr std::array kNewsWhy{
+    Line{kYou, "Paying them to rob a mail wagon?"},
+    Line{kMarshal, "There were land deeds in that mail. No deeds, no owners, and the railroad buys "
+                   "this valley for nothing."},
+    Line{kMarshal,
+         "He cleaned out the bank this morning. Forty thousand, everything this town has. "
+         "His train is at the desert halt, with steam up."}};
+constexpr std::array kNewsBridge{Line{
+    kMarshal, "Tully says there is powder under the gorge bridge, to stop whoever comes after. "
+              "And two of the guards have gone home since they heard he is talking."}};
+constexpr std::array kNewsRumor{
+    Line{kMarshal, "One more thing. The halt is missing its blasting powder. I do not like that, "
+                   "with a bridge on that line."}};
+constexpr std::array kNewsCole{Line{
+    kMarshal, "Silas Cole asked for his horse and rode ahead. He says he owes Vane something."}};
+constexpr std::array kNewsRide{
+    Line{kMarshal, "East, past the end of the road. It is hot enough to kill a horse out there, so "
+                   "drink when you can. And when the wind turns, cover your face."},
+    Line{kYou, "I have never stopped a train."},
+    Line{kMarshal, "It has a brake, rider. Be the one who "
+                   "pulls it."}};
+constexpr std::array kChasing{Line{
+    kMarshal, "East, past the end of the road, to the halt. Get to that train before it is gone."}};
+
+constexpr std::array kEndCaptured{
+    Line{kMarshal, "Hollis Vane. I have never seen that suit with dust on it."},
+    Line{"Hollis Vane", "You have no idea who you are dealing with, Marshal."},
+    Line{kMarshal, "I have a town full of people who want to tell me. There is a line outside "
+                   "already."}};
+constexpr std::array kEndReleased{
+    Line{kMarshal, "The money, and the deeds. And Vane?"},
+    Line{kYou, "Riding. With nothing but the horse."},
+    Line{kMarshal, "The railroad will be looking for him harder than I ever could. That may be the "
+                   "longest ride of anybody's."}};
+constexpr std::array kEndKilled{
+    Line{kMarshal, "Every dollar. And Vane?"}, Line{kYou, "He is out there, by the gorge."},
+    Line{kMarshal,
+         "The railroad will send another one. They always do. But this one will have heard "
+         "about it."}};
+constexpr std::array kEndCole{
+    Line{"Silas Cole", "That makes us even, he and I. Not you and I. I know that."},
+    Line{kMarshal, "Your sister is looking at the old Miller place, son. It has room for an almond "
+                   "tree."}};
+constexpr std::array kEndRuth{Line{
+    kMarshal, "Ruth Cole came by. She is staying. She said to tell you the letter is finished, "
+              "and that you may read it when you like."}};
+constexpr std::array kEndOpen{Line{
+    kMarshal, "A man left a horse for you behind the stable. No name. Ruth says she would know "
+              "that knot anywhere."}};
+constexpr std::array kEndTown{
+    Line{kMarshal, "You came here to carry a bag of letters. You know that, don't you?"},
+    Line{kYou, "Is there any mail?"}, Line{kMarshal, "Tomorrow, rider. Sit down."}};
+constexpr std::array kPeace{Line{kMarshal, "Quiet day. I had forgotten what those are like."}};
 
 constexpr float kArrival = 45.0F;
 constexpr float kTrailhead = 32.0F;
@@ -148,7 +218,7 @@ constexpr float kTrailhead = 32.0F;
 
 Quest::Quest(const Settlement& settlement)
     : items_(settlement.mail), marshal_(settlement.marshal), wagon_(settlement.wagonPosition),
-      camp_(settlement.camp) {}
+      camp_(settlement.camp), halt_(Railway::At(36.0F).position) {}
 
 void Quest::Advance(Stage stage) {
     stage_ = stage;
@@ -193,8 +263,18 @@ std::vector<Line> Quest::MarshalLines() const {
     case Stage::Descent:
         return say(byFate(fate_, kHomeOpen, kHomeCaptured, kHomeReleased, kHomeKilled),
                    byFate(tully_, {}, kTullyBrought, kTullyLeft, kTullyKilled));
-    case Stage::Home: return say(kLater);
-    default: return say(kHunting);
+    case Stage::Home: {
+        const bool warned = tully_ == Fate::Captured;
+        const bool cole = fate_ == Fate::Captured || fate_ == Fate::Released;
+        return say(byFate(tully_, kNewsKilled, kNewsCaptured, kNewsReleased, kNewsKilled), kNewsWhy,
+                   warned ? Lines(kNewsBridge) : Lines(kNewsRumor),
+                   cole ? Lines(kNewsCole) : Lines{}, kNewsRide);
+    }
+    case Stage::Payroll:
+        return say(byFate(vane_, kEndKilled, kEndCaptured, kEndReleased, kEndKilled),
+                   byFate(fate_, kEndOpen, kEndCole, kEndCole, kEndRuth), kEndTown);
+    case Stage::Finished: return say(kPeace);
+    default: return say(stage_ > Stage::Home ? Lines(kChasing) : Lines(kHunting));
     }
 }
 
@@ -207,6 +287,10 @@ void Quest::FinishTalk() {
         Advance(Stage::RideWest);
     } else if (stage_ == Stage::Descent) {
         Advance(Stage::Home);
+    } else if (stage_ == Stage::Home) {
+        Advance(Stage::RideEast);
+    } else if (stage_ == Stage::Payroll) {
+        Advance(Stage::Finished);
     }
 }
 
@@ -252,6 +336,9 @@ void Quest::StormCamp() {
 Quest::Stage Quest::SavedStage() const noexcept {
     if (!InFight()) {
         return stage_;
+    }
+    if (stage_ >= Stage::Boarding) {
+        return Stage::RideEast;
     }
     return stage_ >= Stage::Assault ? Stage::HighCamp : Stage::ReturnToMarshal;
 }
@@ -300,11 +387,25 @@ void Quest::BeginChase() {
     }
 }
 
+void Quest::CatchTrain() {
+    if (stage_ == Stage::RideEast) {
+        Advance(Stage::Boarding);
+    }
+}
+
+void Quest::BoardTrain() {
+    if (stage_ == Stage::Boarding) {
+        Advance(Stage::Roofs);
+    }
+}
+
 void Quest::BeginReckoning() {
     if (stage_ == Stage::Ambush || stage_ == Stage::Chase) {
         Advance(Stage::Reckoning);
     } else if (stage_ == Stage::Assault || stage_ == Stage::Pursuit) {
         Advance(Stage::Verdict);
+    } else if (stage_ == Stage::Roofs) {
+        Advance(Stage::Brink);
     }
 }
 
@@ -315,6 +416,9 @@ void Quest::Decide(Fate fate) {
     } else if (stage_ == Stage::Verdict && fate != Fate::Open) {
         tully_ = fate;
         Advance(Stage::Descent);
+    } else if (stage_ == Stage::Brink && fate != Fate::Open) {
+        vane_ = fate;
+        Advance(Stage::Payroll);
     }
 }
 
@@ -339,9 +443,15 @@ std::string Quest::Objective() const {
     case Stage::Pursuit: return "Run down Boone Tully";
     case Stage::Verdict: return "Decide what happens to Boone Tully";
     case Stage::Descent: return "Bring Ruth Cole down to Marshal Crane, out of the storm";
-    case Stage::Home: break;
+    case Stage::Home: return "Ruth Cole is safe. Marshal Crane has news when you are ready";
+    case Stage::RideEast: return "Ride past the end of the road to the railway halt";
+    case Stage::Boarding: return "Ride alongside the last car and jump aboard";
+    case Stage::Roofs: return "Get to the engine and stop the train before the bridge";
+    case Stage::Brink: return "Decide what happens to Hollis Vane";
+    case Stage::Payroll: return "Take the town's money back to Marshal Crane";
+    case Stage::Finished: break;
     }
-    return "Ruth Cole is safe. Explore as you like";
+    return "The valley is safe. Explore as you like";
 }
 
 std::optional<Vec3> Quest::Marker(const Vec3& player) const {
@@ -349,7 +459,10 @@ std::optional<Vec3> Quest::Marker(const Vec3& player) const {
     case Stage::MeetMarshal:
     case Stage::ReturnToMarshal:
     case Stage::Done:
-    case Stage::Descent: return marshal_;
+    case Stage::Descent:
+    case Stage::Home:
+    case Stage::Payroll: return marshal_;
+    case Stage::RideEast: return halt_;
     case Stage::RideWest: return camp_.trailhead;
     case Stage::Trail: return camp_.letters.at(std::min<std::size_t>(letters_, 2));
     case Stage::HighCamp: return camp_.center;
@@ -365,19 +478,22 @@ std::optional<Vec3> Quest::Marker(const Vec3& player) const {
 }
 
 bool Quest::Restore(std::uint32_t stage, std::uint32_t mail, std::uint32_t fate,
-                    std::uint32_t letters, std::uint32_t tully) {
-    if (stage > static_cast<std::uint32_t>(Stage::Home) || mail > kAllMail ||
+                    std::uint32_t letters, std::uint32_t tully, std::uint32_t vane) {
+    if (stage > static_cast<std::uint32_t>(Stage::Finished) || mail > kAllMail ||
         fate > static_cast<std::uint32_t>(Fate::Killed) ||
-        tully > static_cast<std::uint32_t>(Fate::Killed)) {
+        tully > static_cast<std::uint32_t>(Fate::Killed) ||
+        vane > static_cast<std::uint32_t>(Fate::Killed)) {
         return false;
     }
     const auto wanted = static_cast<Stage>(stage);
     const bool fighting = (wanted >= Stage::Ambush && wanted <= Stage::Reckoning) ||
-                          (wanted >= Stage::Assault && wanted <= Stage::Verdict);
+                          (wanted >= Stage::Assault && wanted <= Stage::Verdict) ||
+                          (wanted >= Stage::Boarding && wanted <= Stage::Brink);
     const bool trail = wanted < Stage::Trail    ? letters == 0
                        : wanted == Stage::Trail ? letters < HighCamp::kLetters
                                                 : letters == HighCamp::kLetters;
-    if (fighting || !trail || (wanted >= Stage::Descent) != (tully != 0)) {
+    if (fighting || !trail || (wanted >= Stage::Descent) != (tully != 0) ||
+        (wanted >= Stage::Payroll) != (vane != 0)) {
         return false;
     }
     const bool consistent = wanted < Stage::CollectMail    ? mail == 0
@@ -388,6 +504,7 @@ bool Quest::Restore(std::uint32_t stage, std::uint32_t mail, std::uint32_t fate,
     }
     fate_ = static_cast<Fate>(fate);
     tully_ = static_cast<Fate>(tully);
+    vane_ = static_cast<Fate>(vane);
     letters_ = letters;
     stage_ = wanted;
     mail_ = static_cast<std::uint8_t>(mail);

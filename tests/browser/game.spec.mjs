@@ -182,6 +182,26 @@ test('follows the letters to the mine, and brings the slope down on it', async (
   expect(problems).toEqual([]);
 });
 
+test('jumps from the horse onto the moving train', async ({ page }) => {
+  test.setTimeout(software ? 900_000 : 240_000);
+  const patient = { timeout: software ? 400_000 : 60_000 };
+  const problems = await openFrom(page, { stage: 16, mail: 15, fate: 2, letters: 3, tully: 2, mounted: 1,
+    'player.x': 856.5, 'player.z': -222, 'player.yaw': 3.14, 'horse.x': 856.5, 'horse.z': -222, 'horse.yaw': 3.14 });
+  await page.locator('#start').click();
+  await expect.poll(async () => (await status(page)).stage, patient).toBe(17);
+  await expect(page.locator('#prompt')).toContainText('Jump aboard', patient);
+  await tap(page, 'KeyE');
+  await expect.poll(async () => (await status(page)).stage, patient).toBe(18);
+  await expect.poll(async () => (await status(page)).aboard, patient).toBe(true);
+  await expect(page.locator('#fight')).toBeVisible();
+  const { z, bridge, outlaws } = await status(page);
+  expect(bridge).toBe(true);
+  expect(outlaws).toBe(7); // Five guards, Tully who came down from the mountain, and Vane.
+  // Standing still, and moving all the same.
+  await expect.poll(async () => (await status(page)).z, patient).toBeGreaterThan(z + 3);
+  expect(problems).toEqual([]);
+});
+
 test('is ambushed at the ford, shoots back, and starts over after falling', async ({ page }) => {
   test.setTimeout(software ? 900_000 : 240_000);
   const problems = await openAtFord(page);

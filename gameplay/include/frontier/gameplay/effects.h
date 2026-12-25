@@ -27,6 +27,10 @@ public:
     void SnowCloud(const Vec3& at, const Vec3& velocity);
     /// Breath that shows in the cold.
     void Breath(const Vec3& at, const Vec3& velocity);
+    /// A puff from the chimney of an engine.
+    void Smoke(const Vec3& at, const Vec3& velocity);
+    /// From wheels that are held fast on the rails.
+    void Sparks(const Vec3& at, const Vec3& velocity);
     void Shake(float amount) { shake_ = std::min(1.0F, shake_ + amount); }
 
     void Draw(DrawList& list, std::vector<Puff>& puffs, std::vector<PointLight>& lights,

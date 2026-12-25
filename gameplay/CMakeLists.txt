@@ -8,6 +8,7 @@ add_library(frontier_gameplay STATIC
     src/fly_camera.cpp
     src/game.cpp
     src/game_hunt.cpp
+    src/game_train.cpp
     src/gang.cpp
     src/gunfight.cpp
     src/gunplay.cpp
@@ -20,6 +21,8 @@ add_library(frontier_gameplay STATIC
     src/posture.cpp
     src/prop_meshes.cpp
     src/quest.cpp
+    src/railway.cpp
+    src/railway_models.cpp
     src/rigs.cpp
     src/save.cpp
     src/scatter.cpp
@@ -27,6 +30,7 @@ add_library(frontier_gameplay STATIC
     src/sky.cpp
     src/terrain_chunk.cpp
     src/terrain_field.cpp
+    src/train.cpp
     src/tumble.cpp
     src/weather.cpp
     src/world_view.cpp

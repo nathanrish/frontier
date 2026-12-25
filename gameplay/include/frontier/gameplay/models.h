@@ -54,6 +54,15 @@ enum class ModelPart : std::uint8_t {
     SnowFlake,
     SnowLump,
     HoofPrint, ///< Tinted. Flat, facing up.
+    // The railway. Cars stand on the rails at y 0, with their middle at the origin.
+    Engine,
+    Tender,
+    ExpressCar,
+    Boxcar,
+    FlatCar,     ///< With freight at the front.
+    TrainWheels, ///< One axle, 1 m in radius.
+    Track,       ///< 6 m of it.
+    WaterTank,
     Count
 };
 inline constexpr std::size_t kModelParts = static_cast<std::size_t>(ModelPart::Count);

@@ -116,6 +116,7 @@ void Game::OnStart() {
         const BodyTransform start{at};
         fight_.Loose().Add({.kind = ThingKind::Barrel, .current = start, .previous = start});
     }
+    SetRailway();
 }
 
 const Vec3& Game::PlayerPosition() const {
@@ -220,7 +221,13 @@ void Game::UpdateAction() {
         }
     }
     if (mounted_) {
-        action_ = horse_->Speed() < 3.0F ? Action::Dismount : Action::None;
+        action_ = LeapTarget()             ? Action::Leap
+                  : horse_->Speed() < 3.0F ? Action::Dismount
+                                           : Action::None;
+        return;
+    }
+    if (LeverInReach() || LeapTarget()) {
+        action_ = LeverInReach() ? Action::Brake : Action::Leap;
         return;
     }
     const Vec3 position = player_->Current().position;
@@ -286,6 +293,8 @@ void Game::Interact() {
     case Action::Mount: Mount(); break;
     case Action::Dismount: Dismount(); break;
     case Action::Judge: Judge(Quest::Fate::Captured); break;
+    case Action::Leap: LeapAboard(); break;
+    case Action::Brake: PullBrake(); break;
     case Action::None: break;
     }
 }
@@ -356,6 +365,7 @@ void Game::StepPlayer(float step) {
         obstacles.push_back({horse.position - along, 0.42F});
     }
     player_->Step(physics, intent, obstacles, step);
+    LandHard();
 }
 
 void Game::StepHorse(float step) {
@@ -375,7 +385,17 @@ void Game::StepHorse(float step) {
     horseCalled_ = std::max(0.0F, horseCalled_ - step);
     const Vec3 offset = player_->Current().position - horse_->Current().position;
     const float distance = glm::length(Vec2{offset.x, offset.z});
-    if (horseCalled_ > 0.0F && distance > 2.8F) {
+    if (Aboard()) {
+        // Keeps up beside the train, in case it is needed.
+        const Vec3 train = train_.Velocity();
+        const Vec2 beside = Vec2{offset.x - 9.0F, offset.z} + (Vec2{train.x, train.z} * 0.8F);
+        const float gap = glm::length(beside);
+        if (gap > 3.0F) {
+            intent.direction = beside / gap;
+            intent.run = gap > 5.0F;
+        }
+        horseCalled_ = 0.0F;
+    } else if (horseCalled_ > 0.0F && distance > 2.8F) {
         intent.direction = Vec2{offset.x, offset.z} / distance * (distance > 7.0F ? 1.0F : 0.45F);
         intent.run = distance > 25.0F;
     } else {
@@ -464,23 +484,33 @@ void Game::StartOver() {
     if (!fall_) {
         return;
     }
+    if (!quest_.InFight() || !checkpoint_) {
+        // Hurt by their own dynamite somewhere else: they come round where they fell.
+        vitality_.Restore();
+        riseFrom_ = fall_->body.At(1.0F);
+        rise_ = 0.0F;
+        fall_->body.Remove(collision_->Physics());
+        fall_.reset();
+        return;
+    }
+    Rewind("Not like that. Try it another way.");
+}
+
+void Game::Rewind(std::string_view remark) {
+    if (!checkpoint_) {
+        return;
+    }
     PhysicsWorld& physics = collision_->Physics();
+    if (fall_) {
+        fall_->body.Remove(physics);
+        fall_.reset();
+    }
     if (horseFall_) {
         horseRiseFrom_.reset();
         horseFall_->body.Remove(physics);
         horseFall_.reset();
     }
     vitality_.Restore();
-    if (!quest_.InFight() || !checkpoint_) {
-        // Hurt by their own dynamite somewhere else: they come round where they fell.
-        riseFrom_ = fall_->body.At(1.0F);
-        rise_ = 0.0F;
-        fall_->body.Remove(physics);
-        fall_.reset();
-        return;
-    }
-    fall_->body.Remove(physics);
-    fall_.reset();
     rise_ = horseRise_ = 1.0F;
     quest_.Retreat();
     prepared_ = false;
@@ -492,7 +522,7 @@ void Game::StartOver() {
     follow_.Reset(checkpoint_->mounted ? checkpoint_->horse.yaw : checkpoint_->player.yaw);
     placed_ = false;
     PrepareFight();
-    Say(kYou, "Not like that. Try it another way.", 3.5F);
+    Say(kYou, remark, 3.5F);
 }
 
 void Game::PrepareFight() {
@@ -502,6 +532,9 @@ void Game::PrepareFight() {
     using Fate = Quest::Fate;
     const Fate cole = quest_.ColesFate();
     const auto ready = [&]() -> Result<void> {
+        if (quest_.GetStage() >= Quest::Stage::RideEast) {
+            return PrepareTrain();
+        }
         if (quest_.GetStage() == Quest::Stage::ReturnToMarshal && cole == Fate::Captured) {
             return fight_.PrepareParty(physics, {.captive = Chief::Cole}, PlayerPosition());
         }
@@ -529,9 +562,14 @@ void Game::PrepareFight() {
 }
 
 void Game::Judge(Quest::Fate fate) {
-    const bool ford = quest_.GetStage() == Quest::Stage::Reckoning;
+    const Quest::Stage stage = quest_.GetStage();
+    const bool ford = stage == Quest::Stage::Reckoning;
     quest_.Decide(fate);
     checkpoint_.reset();
+    if (stage == Quest::Stage::Brink) {
+        TellVane(fate);
+        return;
+    }
     if (!ford) {
         TellVerdict(fate);
         return;
@@ -555,6 +593,7 @@ void Game::StepStory(float step) {
     }
     StepAmbush();
     StepHunt(step);
+    StepLastTrain(step);
 }
 
 void Game::StepAmbush() {
@@ -602,8 +641,9 @@ void Game::StepAmbush() {
     if (stage == Stage::Reckoning && phase == Gunfight::Phase::Dead) {
         Judge(Quest::Fate::Killed);
     }
-    const bool jailed = quest_.ColesFate() == Quest::Fate::Captured || stage == Stage::Home;
-    if ((stage == Stage::Done || stage == Stage::RideWest || stage == Stage::Home) && prepared_ &&
+    const bool home = stage == Stage::Home || stage == Stage::Finished;
+    const bool jailed = quest_.ColesFate() == Quest::Fate::Captured || home;
+    if ((stage == Stage::Done || stage == Stage::RideWest || home) && prepared_ &&
         (!jailed || glm::distance(at, town_.marshal) > 130.0F)) {
         prepared_ = false; // Locked up by now, or gone.
         fight_.Disperse(collision_->Physics());
@@ -635,13 +675,14 @@ void Game::StepFight(float step) {
     // Once the story is over Cole waits by the marshal rather than following the player.
     const Quest::Stage stage = quest_.GetStage();
     const bool delivered = stage == Quest::Stage::Done || stage == Quest::Stage::RideWest ||
-                           stage == Quest::Stage::Home;
+                           stage == Quest::Stage::Home || stage == Quest::Stage::Finished;
     const Vec3 target = delivered ? town_.marshal + Vec3{0.0F, 0.0F, 9.0F} : at;
     const Gunfight::Shooter shooter{
         .target = {.position = target,
                    .chest = limbs[static_cast<std::size_t>(HumanLimb::Chest)].position +
                             Vec3{0.0F, 0.35F, 0.0F},
                    .velocity = fall_ ? Vec3{0.0F} : mover.Velocity(),
+                   .carried = mover.Carried(),
                    .mounted = mounted_ && !fall_,
                    .standing = !fall_ && rise_ >= 1.0F,
                    .hidden = stage >= Quest::Stage::Trail,
@@ -651,7 +692,7 @@ void Game::StepFight(float step) {
     const std::uint32_t before = loud();
     const Gunfight::Harm harm = fight_.Step(
         shooter, trigger, collision_->Physics(),
-        [this](const Vec3& place) { return collision_->Ready(place); }, step);
+        [this](const Vec3& place) { return Carried(place); }, step);
     noise_ = loud() != before ? 1.5F : std::max(0.0F, noise_ - step);
     slow_ = std::max(slow_, fight_.Drama());
     vitality_.Step(step);
@@ -708,6 +749,7 @@ void Game::OnFixedUpdate(double stepSeconds, JobSystem& jobs) {
         if (std::exchange(whistleQueued_, false)) {
             Whistle();
         }
+        StepTrain(step);
         StepPlayer(step);
         jumpQueued_ = false;
         quest_.Step(PlayerPosition());
@@ -1220,6 +1262,7 @@ std::string_view Game::WeatherRemark() const {
 
 void Game::Hinder(MoveIntent& intent, bool rider) const {
     if (quest_.InFight()) {
+        intent.wind = RoofWind();
         return; // Nobody loses a gunfight to the weather.
     }
     const Vec3& at = PlayerPosition();
@@ -1285,7 +1328,9 @@ void Game::StepWeather(float step) {
     for (const Vec3& hearth : Hearths()) {
         fire = std::max(fire, 1.0F - Smoothstep(3.0F, 11.0F, glm::distance(at, hearth)));
     }
-    exposure_.Step(temperature, weather.wind, fire, at.y < -0.25F, step);
+    // The tank at the halt drips on whoever stands under it.
+    const bool wet = at.y < -0.25F || glm::distance(at, FindHalt().tank) < 7.0F;
+    exposure_.Step(temperature, weather.wind, fire, wet, step);
     constexpr float kLeastHealth = 45.0F; // It wears people down but does not kill them.
     if (exposure_.Strain() > 0.9F && !quest_.InFight() && vitality_.Health() > kLeastHealth) {
         vitality_.Hurt(2.5F * step);
@@ -1483,6 +1528,7 @@ void Game::OnExtract(double alpha, RenderScene& scene) {
     DrawDrift(camera_.position, scene.puffs);
     DrawBirds();
     const auto time = static_cast<float>(std::fmod(seconds_, 1000.0));
+    DrawRailway(blend);
     fight_.Loose().Draw(draws_, blend);
     fight_.Sights().Draw(draws_, scene.puffs, scene.lights, blend);
     draws_.Add(ModelPart::WindmillBlades,
@@ -1634,6 +1680,7 @@ std::string Game::Save() const {
                    .fate = static_cast<std::uint32_t>(quest_.ColesFate()),
                    .letters = quest_.Letters(),
                    .tully = static_cast<std::uint32_t>(quest_.TullysFate()),
+                   .vane = static_cast<std::uint32_t>(quest_.VanesFate()),
                    .mounted = fighting ? checkpoint_->mounted : mounted_,
                    .player = fighting ? checkpoint_->player : player_->Current(),
                    .horse = fighting ? checkpoint_->horse : horse_->Current()});
@@ -1647,7 +1694,8 @@ Result<void> Game::Restore(std::string_view text) {
     if (flying_ || config_.freshStart || !player_ || !horse_) {
         return {};
     }
-    if (!quest_.Restore(data->stage, data->mail, data->fate, data->letters, data->tully)) {
+    if (!quest_.Restore(data->stage, data->mail, data->fate, data->letters, data->tully,
+                        data->vane)) {
         return std::unexpected(Error{.code = ErrorCode::InvalidArgument,
                                      .subsystem = "save",
                                      .message = "the saved story does not add up",
@@ -1658,6 +1706,7 @@ Result<void> Game::Restore(std::string_view text) {
     PhysicsWorld& physics = collision_->Physics();
     fight_.Disperse(physics);
     prepared_ = false;
+    SetRailway();
     leg_.reset();
     lit_ = {};
     checkpoint_.reset();
@@ -1710,6 +1759,12 @@ SoundState Game::Sound() const {
         quest_.GetStage() == Quest::Stage::Assault && fight_.GetPhase() == Gunfight::Phase::Waiting;
     sound.tension = quest_.InFight() && !quest_.Deciding() && !sneaking ? 1.0F : 0.0F;
     sound.rumble = fight_.Slope().Moving() ? 1.0F : 0.0F;
+    if (train_.Placed() && train_.GetState() != Train::State::Wrecked) {
+        const float near = nearness(train_.On(Train::Express, Vec3{0.0F}).position, 190.0F);
+        sound.train = near * train_.Speed() / Train::kSpeed;
+        sound.squeal = train_.GetState() == Train::State::Braking ? near : 0.0F;
+    }
+    sound.horn = static_cast<float>(horns_);
     if (!flying_ && player_ && horse_) {
         sound.swimming = mounted_ ? horse_->SwimBlend() : player_->SwimBlend();
         sound.footsteps = static_cast<float>(player_->Footfalls());
@@ -1774,12 +1829,24 @@ std::string Game::StatusJson() const {
     } else if (quest_.GetStage() == Quest::Stage::Ambush ||
                quest_.GetStage() == Quest::Stage::Assault) {
         marker = fight_.Site().center;
+    } else if (quest_.GetStage() == Quest::Stage::Boarding ||
+               (quest_.GetStage() == Quest::Stage::Roofs && !braked_ && !Aboard())) {
+        marker = train_.On(Train::Tail, Vec3{0.0F}).position;
+    } else if (quest_.GetStage() == Quest::Stage::Roofs && !braked_) {
+        marker = train_.Lever();
     } else if (quest_.InFight()) {
         marker = fight_.Outlaws().LeaderPosition();
     }
     json.Integer("fate", static_cast<int>(quest_.ColesFate()));
     json.Integer("letters", quest_.Letters());
     json.Integer("tully", static_cast<int>(quest_.TullysFate()));
+    json.Integer("vane", static_cast<int>(quest_.VanesFate()));
+    json.Boolean("aboard", Aboard());
+    json.Number("trainSpeed", static_cast<double>(train_.Speed()));
+    json.Boolean("bridge", !blown_);
+    if (quest_.GetStage() == Quest::Stage::Boarding || quest_.GetStage() == Quest::Stage::Roofs) {
+        json.Number("bridgeDistance", static_cast<double>(Railway::BridgeStart() - train_.Front()));
+    }
     json.Number("tracks",
                 quest_.GetStage() == Quest::Stage::Trail ? static_cast<double>(Tracks()) : 0.0);
     json.Boolean("fighting", quest_.InFight());
@@ -1808,7 +1875,12 @@ std::string Game::StatusJson() const {
     if (marker) {
         const Vec2 offset{marker->x - at.x, marker->z - at.z};
         json.Number("markerBearing", Bearing(offset));
-        json.Number("markerDistance", static_cast<double>(glm::length(offset)));
+        // On the train, what counts is how much of the line is left.
+        const bool racing = quest_.GetStage() == Quest::Stage::Roofs && !braked_;
+        json.Number(
+            "markerDistance",
+            static_cast<double>(racing ? std::max(0.0F, Railway::BridgeStart() - train_.Front())
+                                       : glm::length(offset)));
     }
     std::string_view prompt;
     switch (action_) {
@@ -1820,11 +1892,14 @@ std::string Game::StatusJson() const {
     case Action::Mount: prompt = "Mount"; break;
     case Action::Dismount: prompt = "Dismount"; break;
     case Action::Judge: prompt = "Take him to the marshal"; break;
+    case Action::Leap: prompt = "Jump aboard"; break;
+    case Action::Brake: prompt = "Pull the brake"; break;
     case Action::None: break;
     }
     json.Text("prompt", dialog_ ? "Continue" : prompt);
     json.Text("choice", action_ != Action::Judge                       ? ""
                         : quest_.GetStage() == Quest::Stage::Reckoning ? "Let him go"
+                        : quest_.GetStage() == Quest::Stage::Brink     ? "Send him away"
                                                                        : "Leave him to the storm");
     const Line line =
         dialog_ ? dialog_->lines[dialog_->index] : (subtitleSeconds_ > 0.0F ? subtitle_ : Line{});

@@ -19,6 +19,7 @@ struct SaveData {
     std::uint32_t fate{0};
     std::uint32_t letters{0};
     std::uint32_t tully{0};
+    std::uint32_t vane{0};
     bool mounted{false};
     Motion player;
     Motion horse;

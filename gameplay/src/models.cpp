@@ -1,5 +1,7 @@
 #include "frontier/gameplay/models.h"
 
+#include "railway_models.h"
+
 namespace frontier {
 
 namespace {
@@ -415,8 +417,11 @@ MeshData Shape(ModelPart part) {
 } // namespace
 
 MeshData BuildModelPart(ModelPart part) {
-    MeshData mesh = Shape(part);
-    SetSurface(mesh, SurfaceOf(part));
+    const bool railway = part >= ModelPart::Engine && part <= ModelPart::WaterTank;
+    MeshData mesh = railway ? BuildRailwayPart(part) : Shape(part);
+    if (!railway) { // Those are made of several materials.
+        SetSurface(mesh, SurfaceOf(part));
+    }
     SmoothNormals(mesh);
     return mesh;
 }

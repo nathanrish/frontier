@@ -1,5 +1,7 @@
 #include "frontier/gameplay/terrain_field.h"
 
+#include "frontier/gameplay/railway.h"
+
 #include <array>
 #include <cmath>
 
@@ -192,7 +194,7 @@ float TerrainField::Height(float x, float z) const {
         const float bank = Smoothstep(kRiverHalfWidth - 4.0F, 95.0F, river);
         height = std::lerp(bed, height, bank);
     }
-    return height;
+    return Railway::Shape(x, z, height);
 }
 
 Vec3 TerrainField::Normal(float x, float z, float step) const {
@@ -242,6 +244,8 @@ Vec4 TerrainField::Surface(float x, float z, float height, const Vec3& normal) c
     color = glm::mix(color, Vec3{0.345F, 0.245F, 0.155F}, road * 0.9F);
     const float trail = 1.0F - Smoothstep(0.7F, 2.2F, TrailDistance(x, z));
     color = glm::mix(color, Vec3{0.300F, 0.225F, 0.145F}, trail * 0.55F);
+    const float ballast = 1.0F - Smoothstep(1.7F, 3.0F, Railway::Distance(x, z));
+    color = glm::mix(color, Vec3{0.235F, 0.205F, 0.175F}, ballast * 0.85F);
     return {color, rockiness * (1.0F - snow)};
 }
 

@@ -161,7 +161,7 @@ void Game::StepHunt(float step) {
         }
     }
     const Stage stage = quest_.GetStage();
-    if (stage < Stage::Trail || stage == Stage::Home) {
+    if (stage < Stage::Trail || stage >= Stage::Home) {
         return;
     }
     if (stage == Stage::Descent) {
