@@ -1,9 +1,9 @@
 // All sound is synthesised here from noise and simple tones, so there are no audio files. The game
 // decides what is heard: read() returns its SoundState (gameplay/include/frontier/gameplay/game.h)
 // as an array of levels and event counters, in this order.
-export const SOUND_SLOTS = 19;
+export const SOUND_SLOTS = 20;
 const [WIND, RAIN, RIVER, NIGHT, FIRE, SWIM, STEPS, HOOVES, THUNDER, PROGRESS, TALK, WHISTLE,
-  SHOT, GANG_SHOT, BLAST, BREAK, HURT, RELOAD, TENSION] = Array(SOUND_SLOTS).keys();
+  SHOT, GANG_SHOT, BLAST, BREAK, HURT, RELOAD, TENSION, RUMBLE] = Array(SOUND_SLOTS).keys();
 
 function noiseBuffer(context, seconds, brown) {
   const buffer = context.createBuffer(1, Math.floor(context.sampleRate * seconds), context.sampleRate);
@@ -159,6 +159,7 @@ export function createAudio(read) {
     set('rain', 0.10 * sound[RAIN]);
     set('river', 0.13 * sound[RIVER] + 0.12 * sound[SWIM]);
     set('fire', 0.05 * sound[FIRE]);
+    set('rumble', 0.95 * sound[RUMBLE]);
     if (sound[FIRE] > 0.1 && Math.random() < 0.12 * sound[FIRE]) {
       burst(white, 'highpass', 1800, 0.05 + Math.random() * 0.08, 0.002, 0.03);
     }
@@ -186,6 +187,7 @@ export function createAudio(read) {
       loop('rain', white, filtered('highpass', 1300), filtered('lowpass', 7000));
       loop('river', brown, filtered('bandpass', 620, 0.4));
       loop('fire', brown, filtered('lowpass', 900));
+      loop('rumble', brown, filtered('lowpass', 150));
       const frame = () => {
         if (context.state === 'running') update();
         requestAnimationFrame(frame);

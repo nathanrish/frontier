@@ -31,6 +31,8 @@ The rules come from the handover's [module contracts](handover/03_MODULE_CONTRAC
 | `player` | Walking, jumping, swimming, and the follow camera. The horse uses it too |
 | `creatures` | Animals and townsfolk |
 | `climate`, `weather`, `quest`, `save` | Temperature by place and time, weather changes, the story, and the saved game |
+| `gunfight`, `gang`, `wreckage`, `effects` | A fight: who shoots, what breaks and explodes, smoke and dust |
+| `high_camp`, `avalanche`, `game_hunt` | The second story: the trail and the old mine, the snow slope, and how it plays |
 | `models`, `rigs` | Generated shapes, and posing them into people and animals |
 | `figure` | A plain jointed figure that tests skeletons, shown with `figures=1` |
 

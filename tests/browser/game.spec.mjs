@@ -137,11 +137,10 @@ test('finds the wagon and brings the mail home', async ({ page }) => {
   expect(problems).toEqual([]);
 });
 
-/** Continues from a save on the road home, about 10 m before the ambush. At one frame a second the ride is slow. */
-async function openAtFord(page) {
+/** Continues from a save with some of its values replaced. */
+async function openFrom(page, wanted) {
   const { problems } = await open(page, PLAY);
   const fresh = await page.evaluate(() => globalThis.frontier.save());
-  const wanted = { stage: 3, mail: 15, mounted: 1, 'player.x': 325, 'player.z': 30, 'player.yaw': 1.57, 'horse.x': 325, 'horse.z': 30, 'horse.yaw': 1.57 };
   const text = fresh.split('\n').map((line) => {
     const [key] = line.split('=');
     return key in wanted ? `${key}=${wanted[key]}` : line;
@@ -152,6 +151,36 @@ async function openAtFord(page) {
   await expect.poll(async () => (await status(page)).placed).toBe(true);
   return problems;
 }
+
+/** On the road home, about 10 m before the ambush. At one frame a second the ride is slow. */
+const openAtFord = (page) => openFrom(page, { stage: 3, mail: 15, mounted: 1, 'player.x': 325, 'player.z': 30, 'player.yaw': 1.57, 'horse.x': 325, 'horse.z': 30, 'horse.yaw': 1.57 });
+
+test('follows the letters to the mine, and brings the slope down on it', async ({ page }) => {
+  test.setTimeout(software ? 900_000 : 240_000);
+  const patient = { timeout: software ? 400_000 : 60_000 };
+  const problems = await openFrom(page, { stage: 9, mail: 15, fate: 1, letters: 2, mounted: 0,
+    'player.x': -1681.6, 'player.z': -65.6, 'horse.x': -1676, 'horse.z': -60 });
+  await page.locator('#start').click();
+  await expect(page.locator('#prompt')).toContainText('Pick up', patient);
+  await tap(page, 'KeyE');
+  await expect.poll(async () => (await status(page)).stage, patient).toBe(10);
+  await expect(page.locator('#speaker')).toHaveText('Ruth Cole');
+  await expect(page.locator('#fight')).toBeHidden();
+  await page.evaluate(() => globalThis.frontier.setPlayer(-1678.5, -66.2));
+  await expect(page.locator('#prompt')).toContainText('Light the fire', patient);
+  await tap(page, 'KeyE');
+  await expect(page.locator('#prompt')).not.toContainText('Light the fire');
+
+  await page.evaluate(() => globalThis.frontier.setPlayer(-1812, 58)); // Beside the powder.
+  await expect.poll(async () => (await status(page)).stage, patient).toBe(11);
+  await expect(page.locator('#fight')).toBeVisible();
+  expect((await status(page)).outlaws).toBe(5);
+  await expect.poll(async () => (await status(page)).placed, patient).toBe(true);
+  await tap(page, 'KeyG');
+  await expect.poll(async () => (await status(page)).slid, patient).toBe(true);
+  await expect.poll(async () => (await status(page)).outlaws, patient).toBeLessThan(5);
+  expect(problems).toEqual([]);
+});
 
 test('is ambushed at the ford, shoots back, and starts over after falling', async ({ page }) => {
   test.setTimeout(software ? 900_000 : 240_000);

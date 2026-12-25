@@ -16,7 +16,8 @@ enum class ThingKind : std::uint8_t {
     Powder, ///< A barrel that explodes.
     Beam,
     Splinter, ///< What crates and barrels leave behind.
-    Dynamite  ///< A lit stick.
+    Dynamite, ///< A lit stick.
+    Snow      ///< A lump from an avalanche.
 };
 
 /// Something loose in the world. It has a body only while there is ground under it.
@@ -61,6 +62,8 @@ public:
     void Strike(PhysicsWorld& physics, const Vec3& at, Effects& effects);
     /// A gale pushes and rolls whatever stands loose. Metres a second along x and z.
     void Blow(PhysicsWorld& physics, const Vec2& wind, float seconds) const;
+    /// Something large comes through: carries loose things along, and breaks what was built.
+    void Sweep(PhysicsWorld& physics, const std::function<Vec3(const Vec3&)>& push);
     /// Removes everything `unwanted` picks.
     void Clear(PhysicsWorld& physics, const std::function<bool(const Thing&)>& unwanted);
 

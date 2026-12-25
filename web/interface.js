@@ -42,7 +42,7 @@ export function createInterface() {
   /** Health, revolver and crosshair, shown only while they matter. */
   function showFight(status) {
     const hurt = 1 - status.health / 100;
-    byId('fight').hidden = !(status.drawn || hurt > 0 || status.stage >= 5);
+    byId('fight').hidden = !(status.drawn || hurt > 0 || status.fighting);
     byId('health').firstElementChild.style.width = `${status.health}%`;
     byId('health').setAttribute('aria-valuenow', Math.round(status.health));
     byId('ammo').hidden = !status.armed;

@@ -51,7 +51,11 @@ struct SoundState {
     float hurts{0.0F};     ///< Counter.
     float reloads{0.0F};   ///< Counter.
     float tension{0.0F};   ///< A fight is going on.
+    float rumble{0.0F};    ///< Snow coming down a mountain.
 };
+
+/// What Ruth Cole wrote, and what the player makes of it.
+[[nodiscard]] std::span<const Line> LetterLines(std::size_t letter);
 
 /// The FRONTIER game: owns the world, applies the player's input to it, and turns it into what
 /// the engine draws.
@@ -109,7 +113,7 @@ public:
     [[nodiscard]] const Gunfight& Fight() const noexcept { return fight_; }
 
 private:
-    enum class Action : std::uint8_t { None, Talk, Collect, Mount, Dismount, Judge };
+    enum class Action : std::uint8_t { None, Talk, Collect, Kindle, Mount, Dismount, Judge };
     struct TimedLine {
         Line line;
         float seconds{3.0F};
@@ -130,7 +134,7 @@ private:
         bool mounted{false};
     };
     struct Dialog {
-        std::span<const Line> lines;
+        std::vector<Line> lines;
         std::size_t index{0};
     };
     struct Meshes {
@@ -138,6 +142,7 @@ private:
         MeshHandle buildings;
         MeshHandle windows;
         MeshHandle wagon;
+        MeshHandle mine;
         MeshHandle figure;
         std::array<std::array<MeshHandle, Cast::kLevels>, kBodies> people{};
         std::array<MeshHandle, HorseBody::kLevels> horse{};
@@ -157,13 +162,35 @@ private:
     [[nodiscard]] Result<void> UploadRider(Renderer& renderer);
     void StepPlayer(float step);
     void StepHorse(float step);
-    /// Starts, follows and ends the ambush.
+    /// Speaks the lines that are due, and moves the story on.
     void StepStory(float step);
+    /// Starts, follows and ends the ambush at the ford.
+    void StepAmbush();
+    // The hunt for the gang in the mountains, in game_hunt.cpp.
+    void StepHunt(float step);
+    void StepTrail(float step);
+    void StepAssault();
+    /// Tully, once the player has decided about him, and Ruth.
+    void TellVerdict(Quest::Fate fate);
+    [[nodiscard]] CampCrew Crew() const;
+    /// The fight that is prepared, or was, is the one at the mine.
+    [[nodiscard]] bool CampPrepared() const {
+        return prepared_ && fight_.Site().chief == Chief::Tully;
+    }
+    /// How near an outlaw has to be to notice the player.
+    [[nodiscard]] float SeenFrom() const;
+    /// How well the tracks can still be made out, 0 to 1.
+    [[nodiscard]] float Tracks() const;
+    [[nodiscard]] std::optional<std::size_t> ColdFireNear(const Vec3& at) const;
+    /// Every fire that burns.
+    [[nodiscard]] std::vector<Vec3> Hearths() const;
+    void DrawHunt(float time, RenderScene& scene);
     void StepFight(float step);
     void StepFalls(float step);
     void KnockDown(const Vec3& velocity, bool horseToo, bool beaten);
     void StartOver();
-    void PrepareAmbush();
+    /// Sets up the next fight, or those who ride along after one.
+    void PrepareFight();
     void Judge(Quest::Fate fate);
     [[nodiscard]] bool MayShoot() const;
     [[nodiscard]] bool Aiming() const;
@@ -216,6 +243,7 @@ private:
     Settlement town_;
     Bounds buildingBounds_;
     Bounds wagonBounds_;
+    Bounds mineBounds_;
     WorldView view_;
     std::unique_ptr<CollisionWorld> collision_;
     std::unique_ptr<Walker> player_; // Both are empty when physics could not start.
@@ -258,8 +286,12 @@ private:
     float rise_{1.0F}; ///< 0 to 1 while getting up.
     float horseRise_{1.0F};
     std::optional<Checkpoint> checkpoint_;
-    bool prepared_{false}; ///< The gang is, or was, in the world.
-    float drawn_{0.0F};    ///< Seconds until the revolver goes back in its holster.
+    bool prepared_{false};             ///< The gang is, or was, in the world.
+    std::optional<std::uint32_t> leg_; ///< Of the trail, once the player is on it.
+    float filled_{0.0F};               ///< Seconds that snow has fallen on the tracks.
+    bool slid_{false};                 ///< The slope above the mine has come down.
+    std::array<bool, HighCamp::kLetters> lit_{};
+    float drawn_{0.0F}; ///< Seconds until the revolver goes back in its holster.
     float aim_{0.0F};
     float noise_{0.0F}; ///< Seconds that a shot keeps animals away.
     float slow_{0.0F};  ///< Real seconds of slow motion left.

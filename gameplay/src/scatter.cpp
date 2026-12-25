@@ -34,7 +34,8 @@ std::uint32_t RandomTint(Random& random, float amount, float alpha) {
 }
 
 bool Clear(float x, float z, float roadMargin) {
-    return (x * x) + (z * z) > 150.0F * 150.0F && TerrainField::RoadDistance(x, z) > roadMargin;
+    return (x * x) + (z * z) > 150.0F * 150.0F && TerrainField::RoadDistance(x, z) > roadMargin &&
+           TerrainField::TrailDistance(x, z) > roadMargin * 0.4F;
 }
 
 } // namespace
@@ -143,7 +144,8 @@ std::vector<Instance> ScatterGrass(const TerrainField& field, CellCoord cell) {
             const float townDistance = std::sqrt((px * px) + (pz * pz));
             const float open = cover * (1.0F - field.Aridity(px, pz)) *
                                Smoothstep(60.0F, 120.0F, townDistance) *
-                               Smoothstep(3.0F, 7.0F, TerrainField::RoadDistance(px, pz));
+                               Smoothstep(3.0F, 7.0F, TerrainField::RoadDistance(px, pz)) *
+                               Smoothstep(1.1F, 2.8F, TerrainField::TrailDistance(px, pz));
             if (chance > open) {
                 continue;
             }

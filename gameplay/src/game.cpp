@@ -73,8 +73,9 @@ Game::Game(const RuntimeConfig& config, Logger& logger)
     : config_(config), logger_(logger), flying_(config.camera == "fly"),
       field_(std::make_shared<const TerrainField>()), town_(BuildSettlement(*field_)),
       buildingBounds_(town_.buildings.ComputeBounds()), wagonBounds_(town_.wagon.ComputeBounds()),
-      view_(field_), creatures_(field_, town_), weather_(config.weather), quest_(town_),
-      fight_(field_), look_(PlayerLook()), hour_(config.startHour) {
+      mineBounds_(town_.mine.ComputeBounds()), view_(field_), creatures_(field_, town_),
+      weather_(config.weather), quest_(town_), fight_(field_), look_(PlayerLook()),
+      hour_(config.startHour) {
     if (config.figures) {
         figure_.emplace();
     }
@@ -211,9 +212,9 @@ void Game::UpdateAction() {
     if (dialog_ || fall_) {
         return;
     }
-    if (quest_.GetStage() == Quest::Stage::Reckoning) {
-        const float toCole = glm::distance(PlayerPosition(), fight_.Outlaws().LeaderPosition());
-        if (toCole < kJudgeReach) {
+    if (quest_.Deciding()) {
+        const float toHim = glm::distance(PlayerPosition(), fight_.Outlaws().LeaderPosition());
+        if (toHim < kJudgeReach) {
             action_ = Action::Judge;
             return;
         }
@@ -223,7 +224,7 @@ void Game::UpdateAction() {
         return;
     }
     const Vec3 position = player_->Current().position;
-    if (quest_.MailNear(position, kPickupReach)) {
+    if (quest_.MailNear(position, kPickupReach) || quest_.LetterNear(position, kPickupReach)) {
         action_ = Action::Collect;
         return;
     }
@@ -235,6 +236,10 @@ void Game::UpdateAction() {
         action_ = Action::Talk;
     } else if (toHorse < kMountReach && !horseFall_ && horseRise_ >= 1.0F) {
         action_ = Action::Mount;
+    }
+    if (const auto fire = ColdFireNear(position);
+        fire && glm::distance(position, town_.camp.fires.at(*fire)) < toHorse) {
+        action_ = Action::Kindle;
     }
 }
 
@@ -267,6 +272,15 @@ void Game::Interact() {
             if (quest_.GetStage() == Quest::Stage::ReturnToMarshal) {
                 Tell(kFound);
             }
+        } else if (const auto letter = quest_.LetterNear(position, kPickupReach)) {
+            quest_.TakeLetter(*letter);
+            Tell(LetterLines(*letter));
+        }
+        break;
+    case Action::Kindle:
+        if (const auto fire = ColdFireNear(position)) {
+            lit_.at(*fire) = true;
+            ++talkCount_;
         }
         break;
     case Action::Mount: Mount(); break;
@@ -477,28 +491,51 @@ void Game::StartOver() {
     mounted_ = checkpoint_->mounted;
     follow_.Reset(checkpoint_->mounted ? checkpoint_->horse.yaw : checkpoint_->player.yaw);
     placed_ = false;
-    PrepareAmbush();
+    PrepareFight();
     Say(kYou, "Not like that. Try it another way.", 3.5F);
 }
 
-void Game::PrepareAmbush() {
+void Game::PrepareFight() {
     prepared_ = true;
     fight_.GiveSticks();
     PhysicsWorld& physics = collision_->Physics();
-    const auto ready = quest_.ColesFate() == Quest::Fate::Captured
-                           ? fight_.PrepareCaptive(physics, PlayerPosition())
-                           : fight_.Prepare(physics);
+    using Fate = Quest::Fate;
+    const Fate cole = quest_.ColesFate();
+    const auto ready = [&]() -> Result<void> {
+        if (quest_.GetStage() == Quest::Stage::ReturnToMarshal && cole == Fate::Captured) {
+            return fight_.PrepareParty(physics, {.captive = Chief::Cole}, PlayerPosition());
+        }
+        if (quest_.GetStage() == Quest::Stage::Descent) {
+            const bool tully = quest_.TullysFate() == Fate::Captured;
+            return fight_.PrepareParty(
+                physics,
+                {.captive = tully ? std::optional(Chief::Tully) : std::nullopt,
+                 .ruth = true,
+                 .cole = cole == Fate::Released},
+                PlayerPosition());
+        }
+        slid_ = false;
+        fight_.SetSite(quest_.GetStage() == Quest::Stage::ReturnToMarshal
+                           ? BuildAmbush(*field_)
+                           : BuildCampSite(*field_, town_.camp, Crew()));
+        return fight_.Prepare(physics);
+    }();
     if (!ready) {
-        // Without room for the gang, the way home is simply free.
-        logger_.Write(LogLevel::Error, "world", "the ambush could not be set up",
+        // Without room for the gang, the way is simply free.
+        logger_.Write(LogLevel::Error, "world", "the fight could not be set up",
                       {{"reason", Describe(ready.error())}});
         fight_.Disperse(physics);
     }
 }
 
 void Game::Judge(Quest::Fate fate) {
+    const bool ford = quest_.GetStage() == Quest::Stage::Reckoning;
     quest_.Decide(fate);
     checkpoint_.reset();
+    if (!ford) {
+        TellVerdict(fate);
+        return;
+    }
     if (fate == Quest::Fate::Killed) {
         Tell(kKilled);
         return;
@@ -516,13 +553,18 @@ void Game::StepStory(float step) {
         script_.pop_front();
         ++talkCount_;
     }
+    StepAmbush();
+    StepHunt(step);
+}
+
+void Game::StepAmbush() {
     using Stage = Quest::Stage;
     const Stage stage = quest_.GetStage();
     const Gunfight::Phase phase = fight_.GetPhase();
     const Vec3 at = PlayerPosition();
     if (stage == Stage::ReturnToMarshal && !prepared_ &&
         (quest_.ColesFate() == Quest::Fate::Open || quest_.ColesFate() == Quest::Fate::Captured)) {
-        PrepareAmbush();
+        PrepareFight();
     } else if (stage == Stage::ReturnToMarshal && phase != Gunfight::Phase::Quiet &&
                quest_.ColesFate() == Quest::Fate::Open) {
         const bool provoked = phase != Gunfight::Phase::Waiting || noise_ > 0.0F;
@@ -538,7 +580,7 @@ void Game::StepStory(float step) {
                glm::distance(at, fight_.Site().center) > kAmbushRange * 3.0F) {
         // Got away. The gang goes back to waiting, in case the player does too.
         quest_.Retreat();
-        PrepareAmbush();
+        PrepareFight();
         Say(kYou, "Lost them. There must be another way across.", 3.0F);
     } else if (stage == Stage::Ambush) {
         if (phase == Gunfight::Phase::Waiting) {
@@ -560,8 +602,8 @@ void Game::StepStory(float step) {
     if (stage == Stage::Reckoning && phase == Gunfight::Phase::Dead) {
         Judge(Quest::Fate::Killed);
     }
-    const bool jailed = quest_.ColesFate() == Quest::Fate::Captured;
-    if (stage == Stage::Done && prepared_ &&
+    const bool jailed = quest_.ColesFate() == Quest::Fate::Captured || stage == Stage::Home;
+    if ((stage == Stage::Done || stage == Stage::RideWest || stage == Stage::Home) && prepared_ &&
         (!jailed || glm::distance(at, town_.marshal) > 130.0F)) {
         prepared_ = false; // Locked up by now, or gone.
         fight_.Disperse(collision_->Physics());
@@ -591,7 +633,9 @@ void Game::StepFight(float step) {
     const HumanLimbs limbs = PoseHuman(drawn.root, drawn.look, drawn.motion);
     const Walker& mover = mounted_ ? *horse_ : *player_;
     // Once the story is over Cole waits by the marshal rather than following the player.
-    const bool delivered = quest_.GetStage() == Quest::Stage::Done;
+    const Quest::Stage stage = quest_.GetStage();
+    const bool delivered = stage == Quest::Stage::Done || stage == Quest::Stage::RideWest ||
+                           stage == Quest::Stage::Home;
     const Vec3 target = delivered ? town_.marshal + Vec3{0.0F, 0.0F, 9.0F} : at;
     const Gunfight::Shooter shooter{
         .target = {.position = target,
@@ -599,7 +643,9 @@ void Game::StepFight(float step) {
                             Vec3{0.0F, 0.35F, 0.0F},
                    .velocity = fall_ ? Vec3{0.0F} : mover.Velocity(),
                    .mounted = mounted_ && !fall_,
-                   .standing = !fall_ && rise_ >= 1.0F},
+                   .standing = !fall_ && rise_ >= 1.0F,
+                   .hidden = stage >= Quest::Stage::Trail,
+                   .sight = 95.0F * (1.0F - (0.35F * std::min(weather_.Current().fog, 1.0F)))},
         .muzzle = trigger.fire ? Muzzle(drawn) : at};
     const auto loud = [this] { return fight_.Shots() + fight_.Loose().Blasts(); };
     const std::uint32_t before = loud();
@@ -715,6 +761,9 @@ Result<void> Game::OnGraphicsReady(Renderer& renderer) {
         return done;
     }
     if (auto done = upload("wagon", town_.wagon, meshes_.wagon); !done) {
+        return done;
+    }
+    if (auto done = upload("mine", town_.mine, meshes_.mine); !done) {
         return done;
     }
     if (figure_) {
@@ -1224,13 +1273,16 @@ void Game::StepWeather(float step) {
         StrikeLightning();
     }
     // The gang's cover stays where it was built until the fight is over.
-    if (!quest_.InFight() && !(prepared_ && quest_.GetStage() == Quest::Stage::ReturnToMarshal)) {
+    const Quest::Stage stage = quest_.GetStage();
+    if (!quest_.InFight() &&
+        !(prepared_ && (stage == Quest::Stage::ReturnToMarshal || stage == Quest::Stage::Trail ||
+                        stage == Quest::Stage::HighCamp))) {
         fight_.Loose().Blow(collision_->Physics(), wind, step);
     }
 
     const float temperature = Temperature(Now(), weather, place);
     float fire = 0.0F;
-    for (const Vec3& hearth : {town_.townFire, town_.wagonFire}) {
+    for (const Vec3& hearth : Hearths()) {
         fire = std::max(fire, 1.0F - Smoothstep(3.0F, 11.0F, glm::distance(at, hearth)));
     }
     exposure_.Step(temperature, weather.wind, fire, at.y < -0.25F, step);
@@ -1362,7 +1414,7 @@ void Game::AddLights(float lamps, RenderScene& scene) const {
                (0.05F * std::sin((t * 23.7F) + (seed * 2.0F)));
     };
     const Vec3 fire{1.0F, 0.42F, 0.13F};
-    for (const Vec3& at : {town_.townFire, town_.wagonFire}) {
+    for (const Vec3& at : Hearths()) {
         scene.lights.push_back({.position = at + Vec3{0.0F, 0.8F, 0.0F},
                                 .reach = 15.0F,
                                 .color = fire * (0.30F + (0.50F * lamps)) * flicker(at.x)});
@@ -1414,6 +1466,7 @@ void Game::OnExtract(double alpha, RenderScene& scene) {
     };
     fixed(meshes_.buildings, buildingBounds_);
     fixed(meshes_.wagon, wagonBounds_);
+    fixed(meshes_.mine, mineBounds_);
 
     const float lamps = LampLevel(hour_);
     Instance windows;
@@ -1439,7 +1492,7 @@ void Game::OnExtract(double alpha, RenderScene& scene) {
         draws_.Add(ModelPart::Lantern, {at}, Vec3{0.5F} * (0.25F + (0.75F * lamps)), Vec3{1.0F},
                    lamps > 0.05F);
     }
-    for (const Vec3& at : {town_.townFire, town_.wagonFire}) {
+    for (const Vec3& at : Hearths()) {
         const float leap = 1.0F + (0.16F * std::sin((time * 11.0F) + at.x));
         draws_.Add(ModelPart::Flame, {at, YawRotation(time * 2.0F)}, Vec3{0.5F}, {1.0F, leap, 1.0F},
                    true);
@@ -1458,13 +1511,15 @@ void Game::OnExtract(double alpha, RenderScene& scene) {
             }
         }
     }
+    DrawHunt(time, scene);
     for (std::size_t i = 0; i < kModelParts; ++i) {
         const auto part = static_cast<ModelPart>(i);
         const std::vector<Instance>& instances = draws_.Instances(part);
         if (!instances.empty()) {
             const bool shadow = part != ModelPart::RainDrop && part != ModelPart::SnowFlake &&
                                 part != ModelPart::Bolt && part != ModelPart::Flame &&
-                                part != ModelPart::Lantern && part != ModelPart::Spark;
+                                part != ModelPart::Lantern && part != ModelPart::Spark &&
+                                part != ModelPart::HoofPrint;
             scene.dynamics.push_back({meshes_.parts[i], instances, shadow});
         }
     }
@@ -1574,10 +1629,11 @@ std::string Game::Save() const {
     return Encode({.day = day_,
                    .hour = hour_,
                    .weather = static_cast<std::uint32_t>(weather_.Preset()),
-                   .stage = static_cast<std::uint32_t>(fighting ? Quest::Stage::ReturnToMarshal
-                                                                : quest_.GetStage()),
+                   .stage = static_cast<std::uint32_t>(quest_.SavedStage()),
                    .mail = quest_.Mail(),
                    .fate = static_cast<std::uint32_t>(quest_.ColesFate()),
+                   .letters = quest_.Letters(),
+                   .tully = static_cast<std::uint32_t>(quest_.TullysFate()),
                    .mounted = fighting ? checkpoint_->mounted : mounted_,
                    .player = fighting ? checkpoint_->player : player_->Current(),
                    .horse = fighting ? checkpoint_->horse : horse_->Current()});
@@ -1591,7 +1647,7 @@ Result<void> Game::Restore(std::string_view text) {
     if (flying_ || config_.freshStart || !player_ || !horse_) {
         return {};
     }
-    if (!quest_.Restore(data->stage, data->mail, data->fate)) {
+    if (!quest_.Restore(data->stage, data->mail, data->fate, data->letters, data->tully)) {
         return std::unexpected(Error{.code = ErrorCode::InvalidArgument,
                                      .subsystem = "save",
                                      .message = "the saved story does not add up",
@@ -1602,6 +1658,8 @@ Result<void> Game::Restore(std::string_view text) {
     PhysicsWorld& physics = collision_->Physics();
     fight_.Disperse(physics);
     prepared_ = false;
+    leg_.reset();
+    lit_ = {};
     checkpoint_.reset();
     script_.clear();
     const auto place = [&](Walker& walker, Motion motion) {
@@ -1634,7 +1692,9 @@ SoundState Game::Sound() const {
     sound.rain = weather.rain * (1.0F - SnowShare(TemperatureHere()));
     sound.river = 1.0F - Smoothstep(10.0F, 110.0F, TerrainField::RiverDistance(at.x, at.z));
     sound.night = LampLevel(hour_) * (1.0F - weather.rain);
-    sound.fire = std::max(nearness(town_.townFire, 16.0F), nearness(town_.wagonFire, 16.0F));
+    for (const Vec3& hearth : Hearths()) {
+        sound.fire = std::max(sound.fire, nearness(hearth, 16.0F));
+    }
     sound.thunder = static_cast<float>(weather_.Thunderclaps());
     sound.progress = static_cast<float>(quest_.Progress());
     sound.talk = static_cast<float>(talkCount_);
@@ -1645,10 +1705,11 @@ SoundState Game::Sound() const {
     sound.breaks = static_cast<float>(fight_.Loose().Breaks());
     sound.hurts = static_cast<float>(hurts_);
     sound.reloads = static_cast<float>(fight_.Reloads());
-    sound.tension =
-        quest_.GetStage() == Quest::Stage::Ambush || quest_.GetStage() == Quest::Stage::Chase
-            ? 1.0F
-            : 0.0F;
+    // Quiet again while nobody at the mine has noticed anything.
+    const bool sneaking =
+        quest_.GetStage() == Quest::Stage::Assault && fight_.GetPhase() == Gunfight::Phase::Waiting;
+    sound.tension = quest_.InFight() && !quest_.Deciding() && !sneaking ? 1.0F : 0.0F;
+    sound.rumble = fight_.Slope().Moving() ? 1.0F : 0.0F;
     if (!flying_ && player_ && horse_) {
         sound.swimming = mounted_ ? horse_->SwimBlend() : player_->SwimBlend();
         sound.footsteps = static_cast<float>(player_->Footfalls());
@@ -1707,12 +1768,23 @@ std::string Game::StatusJson() const {
     const float yaw = follow_.Yaw();
     json.Number("heading", Bearing({-std::sin(yaw), -std::cos(yaw)}));
     auto marker = quest_.Marker(at);
-    if (quest_.GetStage() == Quest::Stage::Ambush) {
+    if (quest_.GetStage() == Quest::Stage::Trail && quest_.ColesFate() != Quest::Fate::Captured &&
+        Tracks() > 0.0F) {
+        marker.reset(); // The tracks show the way.
+    } else if (quest_.GetStage() == Quest::Stage::Ambush ||
+               quest_.GetStage() == Quest::Stage::Assault) {
         marker = fight_.Site().center;
     } else if (quest_.InFight()) {
         marker = fight_.Outlaws().LeaderPosition();
     }
     json.Integer("fate", static_cast<int>(quest_.ColesFate()));
+    json.Integer("letters", quest_.Letters());
+    json.Integer("tully", static_cast<int>(quest_.TullysFate()));
+    json.Number("tracks",
+                quest_.GetStage() == Quest::Stage::Trail ? static_cast<double>(Tracks()) : 0.0);
+    json.Boolean("fighting", quest_.InFight());
+    json.Boolean("noticed", quest_.InFight() && fight_.GetPhase() != Gunfight::Phase::Waiting);
+    json.Boolean("slid", slid_);
     json.Number("health", static_cast<double>(vitality_.Health()));
     json.Boolean("armed", quest_.GetStage() != Quest::Stage::MeetMarshal);
     json.Boolean("drawn", drawn_ > 0.0F || fight_.Gun().Reloading());
@@ -1727,7 +1799,7 @@ std::string Game::StatusJson() const {
     json.Integer("outlaws", fight_.Outlaws().Standing());
     // Nearest to the player: the camera swings around as it turns, and the mark would jump.
     if (const auto threat = fight_.Outlaws().Nearest(PlayerPosition());
-        threat && quest_.InFight()) {
+        threat && quest_.InFight() && !quest_.Deciding()) {
         const Vec3 to = *threat - camera_.position;
         json.Number("threatBearing", Bearing({to.x, to.z}));
         json.Number("threatPitch",
@@ -1744,13 +1816,16 @@ std::string Game::StatusJson() const {
         prompt = person_ && creatures_.IsMarshal(*person_) ? "Speak with the marshal" : "Talk";
         break;
     case Action::Collect: prompt = "Pick up"; break;
+    case Action::Kindle: prompt = "Light the fire"; break;
     case Action::Mount: prompt = "Mount"; break;
     case Action::Dismount: prompt = "Dismount"; break;
     case Action::Judge: prompt = "Take him to the marshal"; break;
     case Action::None: break;
     }
     json.Text("prompt", dialog_ ? "Continue" : prompt);
-    json.Text("choice", action_ == Action::Judge ? "Let him go" : "");
+    json.Text("choice", action_ != Action::Judge                       ? ""
+                        : quest_.GetStage() == Quest::Stage::Reckoning ? "Let him go"
+                                                                       : "Leave him to the storm");
     const Line line =
         dialog_ ? dialog_->lines[dialog_->index] : (subtitleSeconds_ > 0.0F ? subtitle_ : Line{});
     json.Text("speaker", line.speaker);

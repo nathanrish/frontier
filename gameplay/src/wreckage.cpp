@@ -24,6 +24,7 @@ ShapeDesc ShapeOf(const Thing& thing) {
     case ThingKind::Barrel:
     case ThingKind::Powder: return CylinderShape{0.32F, 0.45F};
     case ThingKind::Dynamite: return CylinderShape{0.05F, 0.11F};
+    case ThingKind::Snow: return SphereShape{thing.size.x * 0.5F};
     default: return BoxShape{thing.size * 0.5F};
     }
 }
@@ -170,6 +171,28 @@ void Wreckage::Blow(PhysicsWorld& physics, const Vec2& wind, float seconds) cons
     }
 }
 
+void Wreckage::Sweep(PhysicsWorld& physics, const std::function<Vec3(const Vec3&)>& push) {
+    std::vector<std::uint32_t> broken;
+    for (const Thing& thing : things_) {
+        if (thing.structure != 0 && glm::length(push(thing.current.position)) > 0.0F) {
+            broken.push_back(thing.structure);
+        }
+    }
+    for (const std::uint32_t structure : broken) {
+        Collapse(physics, structure);
+    }
+    for (const Thing& thing : things_) {
+        if (!thing.body || thing.kind == ThingKind::Snow) {
+            continue;
+        }
+        const Vec3 wanted = push(thing.current.position);
+        if (glm::length(wanted) > glm::length(thing.velocity)) {
+            physics.AddImpulse(thing.body, (wanted - thing.velocity) * MassOf(thing) * 0.12F,
+                               thing.current.position + Vec3{0.0F, 0.2F, 0.0F});
+        }
+    }
+}
+
 bool Wreckage::Shoot(PhysicsWorld& physics, BodyHandle body, const Vec3& at, const Vec3& direction,
                      Effects& effects) {
     const auto found = std::ranges::find(things_, body, &Thing::body);
@@ -274,6 +297,10 @@ void Wreckage::Draw(DrawList& list, float alpha) const {
         case ThingKind::Barrel: list.Add(ModelPart::Barrel, at, thing.tint); break;
         case ThingKind::Powder: list.Add(ModelPart::Barrel, at, kPowderRed); break;
         case ThingKind::Dynamite: list.Add(ModelPart::Dynamite, at); break;
+        case ThingKind::Snow:
+            list.Add(ModelPart::SnowLump, at, Vec3{0.5F},
+                     thing.size * std::clamp(thing.life * 0.25F, 0.0F, 1.0F));
+            break;
         default: {
             const float shrink = thing.life < 0.0F ? 1.0F : std::min(1.0F, thing.life);
             list.Add(ModelPart::Beam, at, thing.tint, thing.size * shrink);

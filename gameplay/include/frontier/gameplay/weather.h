@@ -22,6 +22,10 @@ public:
     /// The player's own choice: moves on to the next kind, wherever and whenever it is.
     void Advance();
 
+    /// The story asks for a kind of weather. It comes within half a minute, stays a while, and the
+    /// player can still move on from it. Ignored when the weather is fixed.
+    void Summon(std::string_view name);
+
     [[nodiscard]] const Weather& Current() const noexcept { return current_; }
     [[nodiscard]] float Wetness() const noexcept { return wetness_; }
     [[nodiscard]] float Flash() const noexcept { return flash_; } ///< Lightning, 0 to 1.

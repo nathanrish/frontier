@@ -43,5 +43,9 @@ fn fs_main(in: SkyOutput) -> @location(0) vec4f {
         let dark = frame.sky_horizon.rgb * mix(0.62, 0.42, cover);
         color = mix(color, mix(bright, dark, thickness * 0.8), density * 0.92);
     }
-    return vec4f(color, 1.0);
+    // Everything in the sky lies behind all of the fog.
+    let falloff = max(frame.ambient_ground.w, 0.0001);
+    let start = exp(-max(frame.camera_time.y, 0.0) * falloff);
+    let veil = 1.0 - exp(-frame.sky_horizon.w * start / (falloff * max(direction.y, 0.02)));
+    return vec4f(mix(color, sky_gradient(vec3f(direction.x, max(direction.y, 0.02), direction.z)), veil), 1.0);
 }

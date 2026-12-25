@@ -52,6 +52,8 @@ enum class ModelPart : std::uint8_t {
     Spark,    ///< Tinted. A short streak along Z.
     Bolt,     ///< Tinted. A block 1 m each way, for lightning.
     SnowFlake,
+    SnowLump,
+    HoofPrint, ///< Tinted. Flat, facing up.
     Count
 };
 inline constexpr std::size_t kModelParts = static_cast<std::size_t>(ModelPart::Count);

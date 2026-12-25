@@ -17,6 +17,15 @@ constexpr std::array kMesas{
     Mesa{{1220.0F, -120.0F}, 150.0F, 110.0F}, Mesa{{650.0F, 440.0F}, 80.0F, 60.0F},
     Mesa{{1020.0F, 560.0F}, 130.0F, 90.0F},   Mesa{{-930.0F, -720.0F}, 170.0F, 80.0F}};
 
+// Chosen on the map: the easiest way up the valley for a horse.
+constexpr std::array kTrail{
+    Vec2{-642.0F, 300.0F},   Vec2{-690.0F, 270.0F},   Vec2{-786.0F, 216.0F},
+    Vec2{-882.0F, 126.0F},   Vec2{-978.0F, 60.0F},    Vec2{-1074.0F, -36.0F},
+    Vec2{-1122.0F, -84.0F},  Vec2{-1218.0F, -150.0F}, Vec2{-1314.0F, -228.0F},
+    Vec2{-1410.0F, -258.0F}, Vec2{-1554.0F, -258.0F}, Vec2{-1602.0F, -246.0F},
+    Vec2{-1650.0F, -216.0F}, Vec2{-1674.0F, -168.0F}, Vec2{-1674.0F, -120.0F},
+    Vec2{-1680.0F, -72.0F},  Vec2{-1716.0F, -24.0F},  Vec2{-1764.0F, 12.0F},
+    Vec2{-1812.0F, 24.0F}};
 constexpr std::array kRoad{Vec2{-780.0F, 420.0F}, Vec2{-640.0F, 300.0F}, Vec2{-460.0F, 200.0F},
                            Vec2{-260.0F, 70.0F},  Vec2{-120.0F, 6.0F},   Vec2{0.0F, 0.0F},
                            Vec2{110.0F, 6.0F},    Vec2{190.0F, 28.0F},   Vec2{290.0F, 32.0F},
@@ -143,6 +152,22 @@ std::span<const Vec2> TerrainField::Road() {
     return kRoad;
 }
 
+std::span<const Vec2> TerrainField::Trail() {
+    return kTrail;
+}
+
+float TerrainField::TrailDistance(float x, float z) {
+    if (x > -600.0F || z > 340.0F || z < -300.0F) {
+        return 1.0e9F; // Most places are nowhere near it.
+    }
+    float distance = std::min(glm::distance(Vec2{x, z}, {-1851.0F, 19.0F}) - 19.0F,
+                              glm::distance(Vec2{x, z}, {-1842.0F, -10.0F}) - 10.0F);
+    for (std::size_t i = 0; i + 1 < kTrail.size(); ++i) {
+        distance = std::min(distance, SegmentDistance({x, z}, kTrail[i], kTrail[i + 1]));
+    }
+    return distance;
+}
+
 float TerrainField::RoadDistance(float x, float z) {
     float distance = 1.0e9F;
     for (std::size_t i = 0; i + 1 < kRoad.size(); ++i) {
@@ -215,6 +240,8 @@ Vec4 TerrainField::Surface(float x, float z, float height, const Vec3& normal) c
         1.0F - Smoothstep(8.0F, 16.0F, std::abs(z) + (std::abs(x) > 85.0F ? 99.0F : 0.0F));
     const float road = std::max(1.0F - Smoothstep(2.6F, 5.0F, RoadDistance(x, z)), street);
     color = glm::mix(color, Vec3{0.345F, 0.245F, 0.155F}, road * 0.9F);
+    const float trail = 1.0F - Smoothstep(0.7F, 2.2F, TrailDistance(x, z));
+    color = glm::mix(color, Vec3{0.300F, 0.225F, 0.145F}, trail * 0.55F);
     return {color, rockiness * (1.0F - snow)};
 }
 

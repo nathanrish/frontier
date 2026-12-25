@@ -65,6 +65,22 @@ void WeatherDirector::Advance() {
     holdSeconds_ = 200.0F;
 }
 
+void WeatherDirector::Summon(std::string_view name) {
+    const auto& presets = WeatherPresets();
+    const auto found = std::ranges::find(presets, name, &WeatherPreset::name);
+    if (!automatic_ || found == presets.end()) {
+        return;
+    }
+    holdSeconds_ = 420.0F;
+    const auto preset = static_cast<std::size_t>(found - presets.begin());
+    if (preset != target_) {
+        from_ = current_;
+        target_ = preset;
+        change_ = 0.0F;
+        changeSeconds_ = 22.0F;
+    }
+}
+
 void WeatherDirector::ChooseNext(const Clock& clock, const Place& place, bool calm) {
     auto chances = WeatherChances(clock, place);
     if (calm) {

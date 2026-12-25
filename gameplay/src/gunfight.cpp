@@ -22,6 +22,7 @@ Result<void> Gunfight::Prepare(PhysicsWorld& physics) {
     for (const Thing& thing : site_.things) {
         wreckage_.Add(thing);
     }
+    slope_.Prepare(site_.slope);
     return gang_.Spawn(physics, site_);
 }
 
@@ -106,6 +107,9 @@ Gunfight::Harm Gunfight::Step(const Shooter& player, const Trigger& trigger, Phy
     wreckage_.Step(physics, ready, effects_, seconds);
     for (const Explosion& explosion : wreckage_.Explosions()) {
         gang_.Blast(explosion, physics);
+        if (slope_.Shake(explosion.center)) {
+            drama_ = 1.4F;
+        }
         const Vec3 offset = player.target.chest - explosion.center;
         const float distance = glm::length(offset);
         effects_.Shake(std::clamp(1.3F - (distance * 0.014F), 0.0F, 1.0F));
@@ -119,11 +123,21 @@ Gunfight::Harm Gunfight::Step(const Shooter& player, const Trigger& trigger, Phy
             }
         }
     }
+    slope_.Step(physics, wreckage_, effects_, seconds);
+    if (slope_.Moving()) {
+        const auto push = [this](const Vec3& at) { return slope_.Push(at); };
+        gang_.Sweep(push, physics);
+        const Vec3 carried = push(player.target.position);
+        if (glm::length(carried) > 0.0F && player.target.standing) {
+            harm.damage += 45.0F;
+            harm.thrown = carried;
+        }
+    }
     if (player.target.mounted) {
         gang_.Trample(player.target.position, player.target.velocity, physics);
     }
     if (gang_.Falls() > fallsBefore && !wreckage_.Explosions().empty()) {
-        drama_ = 0.9F;
+        drama_ = std::max(drama_, 0.9F);
     }
 
     gang_.Step(player.target, wreckage_, physics, ready, seconds);
