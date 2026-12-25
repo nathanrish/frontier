@@ -18,3 +18,4 @@ ADR-001 to ADR-016 are in the [handover](../handover/04_ADRS.md). Decisions made
 - [ADR-030: A gunfight with bodies that really fall](030-gunfight-and-tumbling-bodies.md)
 - [ADR-031: Weather that comes from place and time](031-weather-by-place-and-time.md)
 - [ADR-032: A character of one's own](032-a-character-of-ones-own.md)
+- [ADR-033: Pipelines prepared in the background](033-pipelines-prepared-in-the-background.md)

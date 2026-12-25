@@ -65,6 +65,8 @@ struct TelemetrySnapshot {
     std::uint64_t jobs{0};
     std::uint32_t gpuErrors{0};
     std::uint32_t deviceRecoveries{0};
+    std::uint32_t pipelines{0};        ///< GPU programs the renderer needs.
+    std::uint32_t pipelinesPending{0}; ///< Those still being compiled.
     std::uint64_t inputEvents{0};
     Camera camera;
     std::string adapter;
@@ -139,6 +141,7 @@ private:
     SurfaceExtent surface_;
     std::uint64_t frames_{0};
     std::uint64_t inputEvents_{0};
+    std::uint32_t pipelines_{0};
     std::uint32_t recoveries_{0};
     std::uint32_t consecutiveRecoveries_{0};
     std::uint32_t gpuErrors_{0};

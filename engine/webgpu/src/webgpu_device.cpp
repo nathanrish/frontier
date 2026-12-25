@@ -53,6 +53,7 @@ struct SharedState {
     DeviceState state{DeviceState::Pending};
     Error lastError;
     std::uint32_t errorCount{0};
+    std::uint32_t pendingPipelines{0};
     DeviceInfo info;
     wgpu::Adapter adapter;
     wgpu::Device device;
@@ -105,6 +106,7 @@ void RequestDevice(const std::shared_ptr<SharedState>& state) {
                             MakeError(ErrorCode::GpuDeviceRequestFailed, ToString(message)));
                 return;
             }
+            state->logger->Write(LogLevel::Info, "webgpu", "device granted");
             wgpu::Limits limits;
             device.GetLimits(&limits);
             state->info.maxTextureDimension2D = limits.maxTextureDimension2D;
@@ -156,6 +158,7 @@ public:
                                 MakeError(ErrorCode::GpuUnavailable, ToString(message)));
                     return;
                 }
+                state->logger->Write(LogLevel::Info, "webgpu", "adapter granted");
                 state->adapter = std::move(adapter);
                 RequestDevice(state);
             });
@@ -177,6 +180,9 @@ public:
     [[nodiscard]] const Error& LastError() const noexcept override { return state_->lastError; }
     [[nodiscard]] std::uint32_t ErrorCount() const noexcept override { return state_->errorCount; }
     [[nodiscard]] const DeviceInfo& Info() const noexcept override { return state_->info; }
+    [[nodiscard]] std::uint32_t PendingPipelines() const noexcept override {
+        return state_->pendingPipelines;
+    }
     [[nodiscard]] double LastGpuFrameMs() const noexcept override { return state_->gpuFrameMs; }
 
     [[nodiscard]] Result<BufferHandle> CreateBuffer(const BufferDesc& desc) override {
@@ -319,7 +325,7 @@ private:
         std::uint64_t bytes{0};
     };
     struct Pipeline {
-        wgpu::RenderPipeline pipeline;
+        std::shared_ptr<wgpu::RenderPipeline> pipeline; ///< Holds null until the GPU is done.
         wgpu::BindGroup uniforms;
         std::uint32_t uniformSize{0};
         std::size_t streams{0};
@@ -569,11 +575,34 @@ Result<PipelineHandle> WebGpuDevice::CreatePipeline(const PipelineDesc& desc) {
     descriptor.depthStencil = desc.depth == DepthMode::None ? nullptr : &depth;
     descriptor.fragment = painted || desc.cutout ? &fragment : nullptr;
 
-    // Validation failures arrive later through the uncaptured-error callback and ErrorCount.
-    Pipeline pipeline{Gpu().CreateRenderPipeline(&descriptor),
-                      Gpu().CreateBindGroup(&bindDescriptor), desc.uniformSize, desc.streams.size(),
-                      !desc.textures.empty()};
-    if (!pipeline.pipeline || !pipeline.uniforms) {
+    // Compiling takes seconds in all, and a synchronous call would stall the first frame for it.
+    const auto compiled = std::make_shared<wgpu::RenderPipeline>();
+    ++state_->pendingPipelines;
+    Gpu().CreateRenderPipelineAsync(
+        &descriptor, wgpu::CallbackMode::AllowSpontaneous,
+        [state = state_, compiled,
+         label = std::string(desc.label)](wgpu::CreatePipelineAsyncStatus status,
+                                          wgpu::RenderPipeline result, wgpu::StringView message) {
+            if (state->abandoned) {
+                return;
+            }
+            --state->pendingPipelines;
+            if (status == wgpu::CreatePipelineAsyncStatus::Success) {
+                *compiled = std::move(result);
+                return;
+            }
+            state->ReportError(MakeError(ErrorCode::GpuResourceCreation, ToString(message), label));
+            if (state->state == DeviceState::Ready) {
+                // A bad shader stays bad. Anything else may be the device going away: rebuild it.
+                state->state = status == wgpu::CreatePipelineAsyncStatus::ValidationError
+                                   ? DeviceState::Failed
+                                   : DeviceState::Lost;
+            }
+        });
+
+    Pipeline pipeline{compiled, Gpu().CreateBindGroup(&bindDescriptor), desc.uniformSize,
+                      desc.streams.size(), !desc.textures.empty()};
+    if (!pipeline.uniforms) {
         return std::unexpected(
             MakeError(ErrorCode::GpuResourceCreation, "pipeline creation failed", desc.label));
     }
@@ -747,11 +776,14 @@ Result<void> WebGpuDevice::Draw(const DrawDesc& draw) {
     if (pipeline == nullptr) {
         return std::unexpected(MakeError(ErrorCode::StaleHandle, "pipeline is stale"));
     }
+    if (!*pipeline->pipeline) {
+        return std::unexpected(MakeError(ErrorCode::InvalidState, "pipeline is not ready"));
+    }
     if (draw.uniforms.size != pipeline->uniformSize) {
         return std::unexpected(
             MakeError(ErrorCode::InvalidArgument, "uniform size does not match the pipeline"));
     }
-    pass_.SetPipeline(pipeline->pipeline);
+    pass_.SetPipeline(*pipeline->pipeline);
     pass_.SetBindGroup(0, pipeline->uniforms, 1, &draw.uniforms.offset);
     if (pipeline->textures) {
         const wgpu::BindGroup* set = sets_.Get(draw.textures);
